@@ -1,7 +1,6 @@
 
 import React, { useState, useRef, useEffect } from 'react';
 import { X, Tv, Maximize, Play, Volume2, VolumeX, Volume1, Info, AlertTriangle, MessageCircle, Send, Heart, Users, Activity, Radio, ChefHat, Sparkles, Loader2 } from 'lucide-react';
-import { GoogleGenAI } from "@google/genai";
 import Hls from 'hls.js';
 
 interface Props {
@@ -199,18 +198,18 @@ const LiveModal: React.FC<Props> = ({ streamUrl, scheduledStartTime, onClose }) 
     setIsTyping(true);
 
     try {
-      const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
-      const response = await ai.models.generateContent({
-        model: 'gemini-3-flash-preview',
-        contents: `O usuário disse: "${userMsg}". Responda como o Chef de Cozinha da Kantinho Delícia. Mantenha a resposta curta.`,
-        config: {
-            systemInstruction: "Você é o Chef da Kantinho Delícia. Carismático e amigável."
-        }
+      // A chave do Gemini fica no servidor (api/gemini.js).
+      const res = await fetch('/api/gemini', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: userMsg })
       });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Erro no chef');
 
-      setMessages(prev => [...prev, { 
-        role: 'chef', 
-        text: response.text || "Mamma mia!", 
+      setMessages(prev => [...prev, {
+        role: 'chef',
+        text: data.text || "Mamma mia!",
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) 
       }]);
     } catch (error) {
