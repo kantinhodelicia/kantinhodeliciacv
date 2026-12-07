@@ -71,18 +71,23 @@ const CartSheet: React.FC<Props> = ({ cart, products, zone, notes, onNotesChange
     const printArea = document.getElementById('print-area');
     if (!printArea) return;
 
+    // Todo dado vindo do cliente ou do cardápio passa por escape antes de entrar no HTML do recibo.
+    const esc = (v: unknown) => String(v ?? '').replace(/[&<>"']/g, c => (
+      { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as Record<string, string>
+    )[c]);
+
     const date = new Date().toLocaleDateString('pt-PT');
     const time = new Date().toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit' });
 
     const itemsHtml = cart.map(item => `
       <div style="margin-bottom: 6px; border-bottom: 1px dotted #000; padding-bottom: 3px;">
         <div style="display: flex; justify-content: space-between; font-size: 13px; font-weight: bold;">
-          <span>${item.quantity}x ${item.name} (${item.size})</span>
+          <span>${esc(item.quantity)}x ${esc(item.name)} (${esc(item.size)})</span>
           <span>${(item.price + item.extras.reduce((s, e) => s + e.price, 0)) * item.quantity}$</span>
         </div>
         ${item.extras.length > 0 ? `
           <div style="font-size: 11px; margin-left: 10px;">
-            ${item.extras.map(e => `+ ${e.name}`).join(', ')}
+            ${item.extras.map(e => `+ ${esc(e.name)}`).join(', ')}
           </div>
         ` : ''}
       </div>
@@ -97,9 +102,9 @@ const CartSheet: React.FC<Props> = ({ cart, products, zone, notes, onNotesChange
         </div>
         
         <div style="font-size: 12px; margin-bottom: 10px;">
-          <b>CLIENTE:</b> ${user?.name || guestName || 'CONVIDADO'}<br>
-          <b>ZONA:</b> ${zone?.name || 'RETIRADA'}<br>
-          <b>TEL:</b> ${user?.phone || guestPhone || ''}
+          <b>CLIENTE:</b> ${esc(user?.name || guestName || 'CONVIDADO')}<br>
+          <b>ZONA:</b> ${esc(zone?.name || 'RETIRADA')}<br>
+          <b>TEL:</b> ${esc(user?.phone || guestPhone || '')}
         </div>
 
         <div style="border-bottom: 1px dashed black; padding-bottom: 10px; margin-bottom: 10px;">
@@ -109,7 +114,7 @@ const CartSheet: React.FC<Props> = ({ cart, products, zone, notes, onNotesChange
 
         ${notes ? `
         <div style="font-size: 11px; border: 1px solid black; padding: 5px; margin-bottom: 10px;">
-          <b>OBSERVAÇÕES:</b><br>${notes}
+          <b>OBSERVAÇÕES:</b><br>${esc(notes)}
         </div>` : ''}
 
         <div style="font-size: 13px;">

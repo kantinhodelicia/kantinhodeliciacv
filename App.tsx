@@ -104,9 +104,6 @@ const App: React.FC = () => {
   const [isLiveOpen, setIsLiveOpen] = useState(false);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [isAdminOpen, setIsAdminOpen] = useState(false);
-  const [isAdminAuthenticated, setIsAdminAuthenticated] = useState(false);
-  const [showAdminLogin, setShowAdminLogin] = useState(false);
-  const [adminPin, setAdminPin] = useState('');
 
   const [halfMode, setHalfMode] = useState<boolean>(false);
   const [halfSelection, setHalfSelection] = useState<{ left?: Product; right?: Product }>({});
@@ -253,24 +250,13 @@ const App: React.FC = () => {
     setTimeout(() => setToast(null), 3000);
   }, []);
 
+  // O acesso ao painel depende do campo is_admin do perfil no Supabase.
+  // Isto só esconde a interface; a proteção real dos dados tem de estar nas regras de RLS.
   const handleAdminAccess = () => {
-    if (isAdminAuthenticated) {
+    if (authUser?.isAdmin) {
       setIsAdminOpen(true);
     } else {
-      setShowAdminLogin(true);
-    }
-  };
-
-  const verifyAdminPin = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (adminPin === '2024') {
-      setIsAdminAuthenticated(true);
-      setShowAdminLogin(false);
-      setIsAdminOpen(true);
-      setAdminPin('');
-    } else {
-      showToast('PIN Incorreto', 'error');
-      setAdminPin('');
+      showToast('Acesso restrito a administradores', 'error');
     }
   };
 
@@ -569,32 +555,6 @@ const App: React.FC = () => {
         </div>
       </div>
 
-      {showAdminLogin && (
-        <div className="fixed inset-0 z-[300] flex items-center justify-center p-6">
-          <div className="absolute inset-0 bg-black/95 backdrop-blur-2xl" onClick={() => setShowAdminLogin(false)}></div>
-          <form onSubmit={verifyAdminPin} className="relative w-full max-w-sm bg-slate-900 border border-slate-800 rounded-[48px] p-10 shadow-2xl animate-in zoom-in">
-            <div className="flex flex-col items-center text-center mb-10">
-              <div className="w-20 h-20 bg-red-600/20 rounded-[32px] flex items-center justify-center mb-6 border border-red-500/30">
-                <Lock className="w-10 h-10 text-red-500" />
-              </div>
-              <h3 className="text-3xl font-black text-white uppercase tracking-tighter italic">Acesso <span className="text-red-600">Restrito</span></h3>
-              <p className="text-[10px] text-slate-500 mt-3 font-black uppercase tracking-widest">Painel de Controle Kantinho</p>
-            </div>
-            <input
-              type="password"
-              placeholder="PIN"
-              value={adminPin}
-              onChange={(e) => setAdminPin(e.target.value)}
-              className="w-full bg-slate-950 border border-slate-800 rounded-2xl p-6 text-center text-4xl font-black tracking-[0.5em] text-white outline-none focus:border-red-600 mb-8 shadow-inner"
-              autoFocus
-              maxLength={4}
-            />
-            <button type="submit" className="w-full bg-white text-black font-black py-5 rounded-[24px] hover:bg-slate-200 transition-all shadow-2xl uppercase tracking-widest text-xs">
-              ENTRAR NO PAINEL
-            </button>
-          </form>
-        </div>
-      )}
 
       {isCartOpen && (
         <CartSheet
