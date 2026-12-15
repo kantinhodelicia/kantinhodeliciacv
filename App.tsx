@@ -273,6 +273,10 @@ const App: React.FC = () => {
   // O acesso admin usa sessão Supabase (código por email) + papel staff/superadmin em user_roles.
   // A proteção real dos dados está nas regras de RLS (is_staff()).
   const handleAdminAccess = useCallback(async () => {
+    if (!authUser?.isAdmin) {
+      showToast('Acesso restrito a administradores', 'error');
+      return;
+    }
     const { data: access } = await supabase.rpc('current_access');
     if (access?.is_staff) {
       await loadOrders();
@@ -283,7 +287,7 @@ const App: React.FC = () => {
     } else {
       setIsAdminLoginOpen(true);
     }
-  }, [loadOrders, showToast]);
+  }, [authUser?.isAdmin, loadOrders, showToast]);
 
 
   // Alternativa ao código: se o email trouxer um link, o login completa-se ao voltar ao site.

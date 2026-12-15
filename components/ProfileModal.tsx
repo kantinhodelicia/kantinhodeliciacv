@@ -150,13 +150,15 @@ const ProfileModal: React.FC<Props> = ({ user, onClose, onOpenAdmin }) => {
               <p className="text-slate-500 text-sm font-bold tracking-tight">{user.phone}</p>
             </div>
             {/* Botão Admin (Simplesmente disponível para fins de demonstração) */}
-            <button 
-              onClick={onOpenAdmin}
-              className="p-3 bg-red-600/10 text-red-500 rounded-2xl hover:bg-red-600 hover:text-white transition-all border border-red-500/20 group"
-              title="Acesso Administrador"
-            >
-              <ShieldAlert className="w-5 h-5 group-hover:animate-bounce" />
-            </button>
+            {user.isAdmin && (
+              <button
+                onClick={onOpenAdmin}
+                className="p-3 bg-red-600/10 text-red-500 rounded-2xl hover:bg-red-600 hover:text-white transition-all border border-red-500/20 group"
+                title="Acesso Administrador"
+              >
+                <ShieldAlert className="w-5 h-5 group-hover:animate-bounce" />
+              </button>
+            )}
           </div>
 
           {/* Navegação por Abas */}

@@ -40,6 +40,10 @@ function mapFirebaseAuthError(error: any): string {
     }
 }
 
+// Só mostra o botão de administrador para esta conta Google. A proteção real dos dados
+// está no servidor (papel staff/superadmin no Supabase), este e-mail só controla a interface.
+const ADMIN_EMAIL = 'kantinhodelicia@gmail.com';
+
 function toAppUser(fbUser: FirebaseUser): User {
     return {
         name: fbUser.displayName || fbUser.email?.split('@')[0] || 'Cliente',
@@ -47,7 +51,7 @@ function toAppUser(fbUser: FirebaseUser): User {
         level: 'BRONZE',
         points: 0,
         ordersCount: 0,
-        isAdmin: false,
+        isAdmin: fbUser.emailVerified && fbUser.email?.toLowerCase() === ADMIN_EMAIL,
     };
 }
 
