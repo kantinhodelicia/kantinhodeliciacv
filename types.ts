@@ -60,7 +60,7 @@ export interface SaleRecord {
   customerPhone?: string;
   zoneName?: string;
   status: OrderStatus;
-  paymentMethod?: 'DINHEIRO' | 'CARTAO' | 'USDT';
+  paymentMethod?: 'DINHEIRO' | 'CARTAO' | 'USDT' | 'VINTI4';
   notes?: string;
 }
 

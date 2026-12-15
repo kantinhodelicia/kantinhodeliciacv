@@ -4,7 +4,7 @@ import { CartItem, DeliveryZone, User, Extra, Product } from '../types';
 import { EXTRAS } from '../constants';
 import { X, Trash2, Plus, Minus, Printer, MessageCircle, CheckCircle2, ShoppingBag, PlusCircle, MinusCircle, FileText, MapPin, ChevronDown, ChevronUp, Sparkles, Package, Info, AlertCircle, Zap, ArrowRight, Banknote, CreditCard, Bitcoin, User as UserIcon } from 'lucide-react';
 
-type PaymentMethod = 'DINHEIRO' | 'CARTAO' | 'USDT';
+type PaymentMethod = 'DINHEIRO' | 'CARTAO' | 'USDT' | 'VINTI4';
 
 interface Props {
   cart: CartItem[];
@@ -30,6 +30,7 @@ const CartSheet: React.FC<Props> = ({ cart, products, zone, notes, onNotesChange
   const [guestName, setGuestName] = useState('');
   const [guestPhone, setGuestPhone] = useState('');
   const [showGuestError, setShowGuestError] = useState(false);
+  const [vinti4Loading, setVinti4Loading] = useState(false);
 
   const hasPizza = cart.some(i => i.needsBox);
   const hasDrink = cart.some(i => !i.needsBox);
@@ -184,9 +185,44 @@ const CartSheet: React.FC<Props> = ({ cart, products, zone, notes, onNotesChange
     }
   };
 
+  const handleVinti4 = async () => {
+    if (!user && (!guestName || !guestPhone)) {
+      setShowGuestError(true);
+      return;
+    }
+    setVinti4Loading(true);
+    try {
+      const res = await fetch('/api/sisp-payment', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          amount: total,
+          description: `Pedido Kantinho Delícia — ${cart.map(i => i.name).join(', ')}`.slice(0, 100),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.paymentUrl) {
+        alert(data.error || 'Erro ao iniciar pagamento. Tenta outro método.');
+        return;
+      }
+      if (onOrderComplete) {
+        onOrderComplete(total, 'VINTI4', !user ? { name: guestName, phone: guestPhone } : undefined);
+      }
+      window.location.href = data.paymentUrl;
+    } catch {
+      alert('Pagamento indisponível. Tenta outro método.');
+    } finally {
+      setVinti4Loading(false);
+    }
+  };
+
   const handleFinalOrder = () => {
     if (!user && (!guestName || !guestPhone)) {
       setShowGuestError(true);
+      return;
+    }
+    if (paymentMethod === 'VINTI4') {
+      handleVinti4();
       return;
     }
     handleWhatsApp();
@@ -384,12 +420,12 @@ const CartSheet: React.FC<Props> = ({ cart, products, zone, notes, onNotesChange
 
           <div className="space-y-3">
             <p className="text-[10px] font-black text-slate-600 uppercase tracking-[0.2em] ml-1">Forma de Pagamento</p>
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid grid-cols-2 gap-3">
               <button
                 onClick={() => setPaymentMethod('DINHEIRO')}
                 className={`p-4 rounded-2xl flex flex-col items-center gap-2 transition-all border ${
-                  paymentMethod === 'DINHEIRO' 
-                    ? 'bg-green-600/20 border-green-500 text-green-400' 
+                  paymentMethod === 'DINHEIRO'
+                    ? 'bg-green-600/20 border-green-500 text-green-400'
                     : 'bg-slate-800/50 border-slate-700 text-slate-400 hover:border-slate-600'
                 }`}
               >
@@ -399,8 +435,8 @@ const CartSheet: React.FC<Props> = ({ cart, products, zone, notes, onNotesChange
               <button
                 onClick={() => setPaymentMethod('CARTAO')}
                 className={`p-4 rounded-2xl flex flex-col items-center gap-2 transition-all border ${
-                  paymentMethod === 'CARTAO' 
-                    ? 'bg-blue-600/20 border-blue-500 text-blue-400' 
+                  paymentMethod === 'CARTAO'
+                    ? 'bg-blue-600/20 border-blue-500 text-blue-400'
                     : 'bg-slate-800/50 border-slate-700 text-slate-400 hover:border-slate-600'
                 }`}
               >
@@ -408,10 +444,24 @@ const CartSheet: React.FC<Props> = ({ cart, products, zone, notes, onNotesChange
                 <span className="text-[10px] font-black uppercase tracking-wider">Cartão</span>
               </button>
               <button
+                onClick={() => setPaymentMethod('VINTI4')}
+                className={`p-4 rounded-2xl flex flex-col items-center gap-2 transition-all border col-span-2 ${
+                  paymentMethod === 'VINTI4'
+                    ? 'bg-red-600/20 border-red-500 text-red-400'
+                    : 'bg-slate-800/50 border-slate-700 text-slate-400 hover:border-slate-600'
+                }`}
+              >
+                <div className="flex items-center gap-2">
+                  <CreditCard className="w-5 h-5" />
+                  <span className="text-[11px] font-black uppercase tracking-wider">vinti4 · Pagamento Online</span>
+                </div>
+                <span className="text-[9px] opacity-60 uppercase tracking-widest">SISP EasyLink</span>
+              </button>
+              <button
                 onClick={() => setPaymentMethod('USDT')}
                 className={`p-4 rounded-2xl flex flex-col items-center gap-2 transition-all border ${
-                  paymentMethod === 'USDT' 
-                    ? 'bg-yellow-600/20 border-yellow-500 text-yellow-400' 
+                  paymentMethod === 'USDT'
+                    ? 'bg-yellow-600/20 border-yellow-500 text-yellow-400'
                     : 'bg-slate-800/50 border-slate-700 text-slate-400 hover:border-slate-600'
                 }`}
               >
@@ -450,12 +500,25 @@ const CartSheet: React.FC<Props> = ({ cart, products, zone, notes, onNotesChange
             </div>
           )}
 
-          <button 
+          <button
             onClick={handleFinalOrder}
-            disabled={cart.length === 0 || isBelowMin}
-            className="w-full bg-green-600 hover:bg-green-500 disabled:opacity-50 text-white font-black py-5 rounded-3xl flex items-center justify-center gap-3 transition-all active:scale-95 shadow-xl shadow-green-900/20"
+            disabled={cart.length === 0 || isBelowMin || vinti4Loading}
+            className={`w-full text-white font-black py-5 rounded-3xl flex items-center justify-center gap-3 transition-all active:scale-95 shadow-xl disabled:opacity-50 ${
+              paymentMethod === 'VINTI4'
+                ? 'bg-red-600 hover:bg-red-500 shadow-red-900/20'
+                : 'bg-green-600 hover:bg-green-500 shadow-green-900/20'
+            }`}
           >
-            <MessageCircle className="w-6 h-6" /> {isBelowMin ? 'VALOR MÍNIMO NÃO ATINGIDO' : 'ENVIAR PEDIDO AGORA'}
+            {vinti4Loading ? (
+              <>
+                <span className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                A PROCESSAR...
+              </>
+            ) : paymentMethod === 'VINTI4' ? (
+              <><CreditCard className="w-6 h-6" /> {isBelowMin ? 'VALOR MÍNIMO NÃO ATINGIDO' : 'PAGAR COM VINTI4'}</>
+            ) : (
+              <><MessageCircle className="w-6 h-6" /> {isBelowMin ? 'VALOR MÍNIMO NÃO ATINGIDO' : 'ENVIAR PEDIDO AGORA'}</>
+            )}
           </button>
         </div>
       </div>
