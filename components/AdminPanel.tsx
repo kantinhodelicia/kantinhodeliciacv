@@ -706,7 +706,7 @@ const AdminPanel: React.FC<Props> = ({
                                       onUpdateSales(updated);
                                       
                                       try {
-                                        await supabase.from('orders').update({ status }).eq('id', sale.id);
+                                        await supabase.from('web_orders').update({ status }).eq('id', sale.id);
                                         
                                         if (status === 'CONCLUIDO' && sale.customerPhone && !isCurrent) {
                                            const { data: profile } = await supabase.from('profiles').select('*').eq('phone', sale.customerPhone).single();
@@ -749,7 +749,7 @@ const AdminPanel: React.FC<Props> = ({
                                     const updated = sales.map(s => s.id === sale.id ? { ...s, status: 'CANCELADO' as OrderStatus } : s);
                                     onUpdateSales(updated);
                                     try {
-                                      await supabase.from('orders').update({ status: 'CANCELADO' }).eq('id', sale.id);
+                                      await supabase.from('web_orders').update({ status: 'CANCELADO' }).eq('id', sale.id);
                                       showAdminToast("Pedido cancelado", "alert");
                                     } catch(e) {}
                                  }

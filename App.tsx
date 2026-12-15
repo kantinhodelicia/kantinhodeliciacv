@@ -19,7 +19,7 @@ import { ShoppingBag, Gamepad2, Sparkles, Award, Lock, ShieldAlert, X, Tv, MapPi
 import { supabase } from './lib/supabase';
 
 const App: React.FC = () => {
-  const { user: authUser, loading: authLoading, signOut } = useAuth();
+  const { user: authUser, firebaseUser, loading: authLoading, signOut } = useAuth();
   const [user, setUser] = useState<User | null>(authUser);
 
   // Keep local user state in sync with AuthContext (Google login, OTP, email auth, etc.)
@@ -155,7 +155,7 @@ const App: React.FC = () => {
           });
         }
 
-        const { data: ords } = await supabase.from('orders').select('*').order('timestamp', { ascending: false });
+        const { data: ords } = await supabase.from('web_orders').select('*').order('timestamp', { ascending: false });
         if (ords && ords.length > 0) {
           const formattedOrders: SaleRecord[] = ords.map(o => ({
             id: o.id,
@@ -325,19 +325,22 @@ const App: React.FC = () => {
     setSales(prev => [newSale, ...prev]);
 
     try {
-      await supabase.from('orders').insert([{
+      const { error: orderError } = await supabase.from('web_orders').insert([{
          id: newId,
          customer_name: finalName,
          customer_phone: finalPhone,
+         customer_email: firebaseUser?.email || null,
+         firebase_uid: firebaseUser?.uid || null,
          items: cart,
          items_detail: itemsDetail,
-         total: orderTotal,
+         total: Math.round(orderTotal),
          status: 'RECEBIDO',
          zone_name: selectedZone?.name || 'Retirada',
          payment_method: paymentMethod,
          notes: orderNotes,
          timestamp
       }]);
+      if (orderError) console.error("Erro ao salvar pedido no Supabase", orderError);
     } catch (e) {
       console.error("Erro ao salvar pedido no Supabase", e);
     }
@@ -347,7 +350,7 @@ const App: React.FC = () => {
     localStorage.removeItem('kd_notes');
     setIsCartOpen(false);
     showToast('Pedido enviado com sucesso!', 'success');
-  }, [user, cart, selectedZone, orderNotes, showToast]);
+  }, [user, firebaseUser, cart, selectedZone, orderNotes, showToast]);
 
   const halfPrice = useMemo(() => {
     const priceLeft = halfSelection.left?.prices[selectedSize] || 0;
