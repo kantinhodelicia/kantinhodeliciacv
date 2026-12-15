@@ -11,6 +11,7 @@ import GameModal from './components/GameModal';
 import Onboarding from './components/Onboarding';
 import ProfileModal from './components/ProfileModal';
 import AdminPanel from './components/AdminPanel';
+import AdminLogin from './components/AdminLogin';
 import LiveModal from './components/LiveModal';
 import AuthWrapper from './components/Auth/AuthWrapper';
 import OrderSuccessModal from './components/OrderSuccessModal';
@@ -104,6 +105,7 @@ const App: React.FC = () => {
   const [isLiveOpen, setIsLiveOpen] = useState(false);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [isAdminOpen, setIsAdminOpen] = useState(false);
+  const [isAdminLoginOpen, setIsAdminLoginOpen] = useState(false);
 
   const [halfMode, setHalfMode] = useState<boolean>(false);
   const [halfSelection, setHalfSelection] = useState<{ left?: Product; right?: Product }>({});
@@ -113,6 +115,27 @@ const App: React.FC = () => {
   const [showInstallPrompt, setShowInstallPrompt] = useState(false);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [successOrder, setSuccessOrder] = useState<{ earnedPoints: number, totalPoints: number, newLevel: string, isLevelUp: boolean } | null>(null);
+
+  const loadOrders = useCallback(async () => {
+    const { data: ords } = await supabase.from('web_orders').select('*').order('timestamp', { ascending: false });
+    if (ords && ords.length > 0) {
+      const formattedOrders: SaleRecord[] = ords.map(o => ({
+        id: o.id,
+        timestamp: o.timestamp,
+        total: o.total,
+        itemsCount: o.items ? o.items.length : 0,
+        itemsDetail: o.items_detail,
+        items: o.items as CartItem[],
+        customerName: o.customer_name,
+        customerPhone: o.customer_phone,
+        zoneName: o.zone_name,
+        status: o.status as OrderStatus,
+        paymentMethod: o.payment_method as any,
+        notes: o.notes
+      }));
+      setSales(formattedOrders);
+    }
+  }, []);
 
   useEffect(() => {
     async function fetchSupabaseData() {
@@ -155,24 +178,7 @@ const App: React.FC = () => {
           });
         }
 
-        const { data: ords } = await supabase.from('web_orders').select('*').order('timestamp', { ascending: false });
-        if (ords && ords.length > 0) {
-          const formattedOrders: SaleRecord[] = ords.map(o => ({
-            id: o.id,
-            timestamp: o.timestamp,
-            total: o.total,
-            itemsCount: o.items ? o.items.length : 0,
-            itemsDetail: o.items_detail,
-            items: o.items as CartItem[],
-            customerName: o.customer_name,
-            customerPhone: o.customer_phone,
-            zoneName: o.zone_name,
-            status: o.status as OrderStatus,
-            paymentMethod: o.payment_method as any,
-            notes: o.notes
-          }));
-          setSales(formattedOrders);
-        }
+        await loadOrders();
       } catch (err) {
         console.error("Error fetching from Supabase:", err);
       }
@@ -264,15 +270,34 @@ const App: React.FC = () => {
     setTimeout(() => setToast(null), 3000);
   }, []);
 
-  // O acesso ao painel depende do campo is_admin do perfil no Supabase.
-  // Isto só esconde a interface; a proteção real dos dados tem de estar nas regras de RLS.
-  const handleAdminAccess = () => {
-    if (authUser?.isAdmin) {
+  // O acesso admin usa sessão Supabase (link por email) + papel staff/superadmin em user_roles.
+  // A proteção real dos dados está nas regras de RLS (is_staff()).
+  const handleAdminAccess = useCallback(async () => {
+    const { data: access } = await supabase.rpc('current_access');
+    if (access?.is_staff) {
+      await loadOrders();
+      setIsProfileOpen(false);
       setIsAdminOpen(true);
+    } else if (access?.user_id) {
+      showToast('Esta conta não tem permissão de administrador', 'error');
     } else {
-      showToast('Acesso restrito a administradores', 'error');
+      setIsAdminLoginOpen(true);
     }
-  };
+  }, [loadOrders, showToast]);
+
+  const adminAccessRef = React.useRef(handleAdminAccess);
+  adminAccessRef.current = handleAdminAccess;
+
+  useEffect(() => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (session && localStorage.getItem('kd_admin_pending')) {
+        localStorage.removeItem('kd_admin_pending');
+        setIsAdminLoginOpen(false);
+        setTimeout(() => adminAccessRef.current(), 0);
+      }
+    });
+    return () => subscription.unsubscribe();
+  }, []);
 
   const addToCart = useCallback((product: Product, size: string) => {
     if (product.isActive === false) {
@@ -620,6 +645,7 @@ const App: React.FC = () => {
         </div>
       )}
       {isProfileOpen && user && <ProfileModal user={user} onClose={() => setIsProfileOpen(false)} onOpenAdmin={handleAdminAccess} />}
+      {isAdminLoginOpen && <AdminLogin onClose={() => setIsAdminLoginOpen(false)} />}
       {isAdminOpen && (
         <AdminPanel
           products={products}
