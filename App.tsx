@@ -117,30 +117,42 @@ const App: React.FC = () => {
   useEffect(() => {
     async function fetchSupabaseData() {
       try {
-        const { data: settings } = await supabase.from('store_settings').select('*').single();
-        if (settings) {
-          if (settings.header_bg) setHeaderBg(settings.header_bg);
-          if (settings.stream_url) setStreamUrl(settings.stream_url);
-          if (settings.scheduled_start) setScheduledStartTime(settings.scheduled_start);
-          if (settings.box_price) setBoxPrice(settings.box_price);
-          if (settings.min_order) setMinOrder(settings.min_order);
-          if (settings.categories) setCategories(settings.categories);
-          if (settings.zones) setZones(settings.zones);
+        const { data: settings } = await supabase.from('restaurant_settings').select('box_fee_cve').maybeSingle();
+        if (settings?.box_fee_cve != null) setBoxPrice(settings.box_fee_cve);
+
+        const { data: zoneRows } = await supabase
+          .from('delivery_zones')
+          .select('id,name,fee_cve,conditions')
+          .eq('is_active', true)
+          .not('fee_cve', 'is', null);
+        if (zoneRows && zoneRows.length > 0) {
+          setZones(zoneRows.map(z => ({ id: String(z.id), name: z.name, price: z.fee_cve as number, time: z.conditions || '' })));
         }
 
-        const { data: prods } = await supabase.from('products').select('*');
-        const validProds = (prods || []).filter(p => p && p.prices && typeof p.prices === 'object' && p.category);
-        if (validProds.length > 0) {
-          const formattedProducts: Product[] = validProds.map(p => ({
-            id: p.id,
-            name: p.name,
-            description: p.description,
-            prices: p.prices as Record<string, number>,
-            category: p.category,
-            isActive: p.is_active,
-            image: p.image
-          }));
-          setProducts(formattedProducts);
+        const { data: prods } = await supabase
+          .from('products')
+          .select('id,name,description,is_active,sort_order,product_sizes(size_code,price_cve,is_available)')
+          .order('sort_order');
+        if (prods && prods.length > 0) {
+          const sizeKey: Record<string, string> = { pequeno: 'PEQ', medio: 'MEDIO', familiar: 'FAMILIAR' };
+          setProducts(prev => {
+            const fromDb = prods.map((p: any) => {
+              const prices: Record<string, number> = {};
+              (p.product_sizes || []).forEach((sz: any) => {
+                if (sz.is_available && sz.price_cve != null && sizeKey[sz.size_code]) prices[sizeKey[sz.size_code]] = sz.price_cve;
+              });
+              const local = prev.find(x => x.id === String(p.id));
+              return {
+                ...(local || { category: 'PIZZAS' }),
+                id: String(p.id),
+                name: String(p.name).toUpperCase(),
+                description: p.description || local?.description || '',
+                prices: Object.keys(prices).length > 0 ? prices : (local?.prices || {}),
+                isActive: p.is_active
+              } as Product;
+            });
+            return [...fromDb, ...prev.filter(x => x.category !== 'PIZZAS')];
+          });
         }
 
         const { data: ords } = await supabase.from('orders').select('*').order('timestamp', { ascending: false });
