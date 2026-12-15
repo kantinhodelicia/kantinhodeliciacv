@@ -13,6 +13,7 @@ import {
   Gamepad2, Wrench, CreditCard
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
+import AdminDashboard from './AdminDashboard';
 
 export interface IPTVChannel {
   name: string;
@@ -765,21 +766,8 @@ const AdminPanel: React.FC<Props> = ({
           </div>
         )}
 
-        {/* Dashboards e Pedidos Omitidos mas funcionais ... */}
         {activeView === 'DASHBOARD' && (
-           <div className="space-y-8 md:space-y-12 animate-in fade-in">
-              <h2 className="text-4xl md:text-5xl font-black uppercase tracking-tighter italic w-full">Visão <span className="text-red-600">Geral</span></h2>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6 md:gap-8">
-                 <div className="bg-gray-900 border border-gray-800 p-8 md:p-10 rounded-[32px] md:rounded-[40px]">
-                    <p className="text-[10px] font-black text-gray-500 uppercase tracking-widest mb-2">Faturamento 30d</p>
-                    <h3 className="text-4xl md:text-5xl font-black text-white">{stats.total}$</h3>
-                 </div>
-                 <div className="bg-gray-900 border border-gray-800 p-8 md:p-10 rounded-[32px] md:rounded-[40px]">
-                    <p className="text-[10px] font-black text-gray-500 uppercase tracking-widest mb-2">Pedidos na Fila</p>
-                    <h3 className="text-4xl md:text-5xl font-black text-white">{stats.pending}</h3>
-                 </div>
-              </div>
-           </div>
+           <AdminDashboard sales={sales} onGoToOrders={() => setActiveView('PEDIDOS')} />
         )}
 
       </main>
