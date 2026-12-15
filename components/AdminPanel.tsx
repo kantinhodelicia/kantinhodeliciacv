@@ -86,30 +86,13 @@ const AdminPanel: React.FC<Props> = ({
     onUpdateHeaderBg(tempHeaderBg);
     onUpdateStreamUrl(tempStreamUrl);
     onUpdateScheduledStartTime(tempStartTime);
-    try {
-      await supabase.from('store_settings').update({
-        header_bg: tempHeaderBg,
-        stream_url: tempStreamUrl,
-        scheduled_start: tempStartTime
-      }).eq('id', 1);
-      showAdminToast("Direção do Studio atualizada!", "success");
-    } catch (e) {
-      showAdminToast("Erro ao salvar no servidor", "error");
-    }
+    showAdminToast("Studio atualizado só neste navegador (ainda não é gravado no servidor)", "info");
   };
 
   const handleSaveOperations = async () => {
     onUpdateBoxPrice(tempBoxPrice);
     onUpdateMinOrder(tempMinOrder);
-    try {
-      await supabase.from('store_settings').update({
-        box_price: tempBoxPrice,
-        min_order: tempMinOrder
-      }).eq('id', 1);
-      showAdminToast("Parâmetros de venda salvos!", "success");
-    } catch (e) {
-      showAdminToast("Erro ao salvar no servidor", "error");
-    }
+    showAdminToast("Parâmetros aplicados só neste navegador (ainda não são gravados no servidor)", "info");
   };
 
   const stats = useMemo(() => {
@@ -571,12 +554,16 @@ const AdminPanel: React.FC<Props> = ({
                           <h3 className="text-xl font-black text-white pr-4 leading-tight">{product.name}</h3>
                           <button 
                             onClick={async () => {
-                              const updated = products.map(p => p.id === product.id ? { ...p, isActive: !p.isActive } : p);
-                              onUpdateProducts(updated);
-                              try {
-                                await supabase.from('products').update({ is_active: !product.isActive }).eq('id', product.id);
-                                showAdminToast(product.isActive ? 'Produto indisponível' : 'Produto ativado', product.isActive ? 'alert' : 'success');
-                              } catch(e) {}
+                              const nextActive = !product.isActive;
+                              if (/^[0-9]+$/.test(String(product.id))) {
+                                const { error } = await supabase.rpc('admin_set_availability', { p_payload: { product_id: Number(product.id), is_active: nextActive } });
+                                if (error) {
+                                  showAdminToast(`Não foi possível atualizar: ${error.message}`, 'error');
+                                  return;
+                                }
+                              }
+                              onUpdateProducts(products.map(p => p.id === product.id ? { ...p, isActive: nextActive } : p));
+                              showAdminToast(nextActive ? 'Produto ativado' : 'Produto indisponível', nextActive ? 'success' : 'alert');
                             }}
                             className={`w-12 h-6 flex-shrink-0 rounded-full relative transition-all ${product.isActive ? 'bg-emerald-500 shadow-[0_0_15px_rgba(16,185,129,0.4)]' : 'bg-slate-800'}`}
                           >
@@ -609,11 +596,15 @@ const AdminPanel: React.FC<Props> = ({
                        <button 
                          onClick={async () => {
                            if(window.confirm("Deseja realmente excluir este produto permanentemente?")) {
+                             if (/^[0-9]+$/.test(String(product.id))) {
+                               const { error } = await supabase.rpc('admin_delete_product', { p_product_id: Number(product.id) });
+                               if (error) {
+                                 showAdminToast(`Não foi possível apagar: ${error.message}`, 'error');
+                                 return;
+                               }
+                             }
                              onUpdateProducts(products.filter(p => p.id !== product.id));
-                             try {
-                               await supabase.from('products').delete().eq('id', product.id);
-                               showAdminToast("Produto apagado", "info");
-                             } catch(e) {}
+                             showAdminToast("Produto apagado", "info");
                            }
                          }}
                          className="px-4 py-3 bg-red-900/10 hover:bg-red-600 rounded-2xl text-red-500 hover:text-white transition-all flex items-center justify-center border border-red-500/20"
@@ -702,38 +693,15 @@ const AdminPanel: React.FC<Props> = ({
                                 <button
                                    key={status}
                                    onClick={async () => {
-                                      const updated = sales.map(s => s.id === sale.id ? { ...s, status: status as OrderStatus } : s);
-                                      onUpdateSales(updated);
-                                      
-                                      try {
-                                        await supabase.from('web_orders').update({ status }).eq('id', sale.id);
-                                        
-                                        if (status === 'CONCLUIDO' && sale.customerPhone && !isCurrent) {
-                                           const { data: profile } = await supabase.from('profiles').select('*').eq('phone', sale.customerPhone).single();
-                                           if (profile) {
-                                              const earnedPoints = Math.floor((sale.total || 0) * 0.1) || 25;
-                                              const newPoints = profile.points + earnedPoints;
-                                              const newCount = profile.orders_count + 1;
-                                              let newLevel = profile.level;
-                                              if (newPoints >= 500) newLevel = 'DIAMANTE';
-                                              else if (newPoints >= 250) newLevel = 'OURO';
-                                              else if (newPoints >= 100) newLevel = 'PRATA';
-                                              
-                                              await supabase.from('profiles').update({
-                                                 points: newPoints,
-                                                 orders_count: newCount,
-                                                 level: newLevel
-                                              }).eq('phone', sale.customerPhone);
-                                              
-                                              showAdminToast(`Pedido CONCLUÍDO. O cliente ganhou +${earnedPoints} Sabor Coins!`, "success");
-                                              return;
-                                           }
-                                        }
-                                        showAdminToast(`Pedido atualizado para ${status}`, "success");
-                                      } catch(e) {
-                                        console.error('Falha ao atualizar status', e);
-                                        showAdminToast("Erro ao conectar no sistema", "error");
+                                      if (isCurrent) return;
+                                      const { data: changed, error } = await supabase.from('web_orders').update({ status }).eq('id', sale.id).select('id');
+                                      if (error || !changed || changed.length === 0) {
+                                        console.error('Falha ao atualizar status', error);
+                                        showAdminToast(error ? `Erro ao atualizar: ${error.message}` : 'Sem permissão para atualizar este pedido', 'error');
+                                        return;
                                       }
+                                      onUpdateSales(sales.map(s => s.id === sale.id ? { ...s, status: status as OrderStatus } : s));
+                                      showAdminToast(`Pedido atualizado para ${status}`, "success");
                                    }}
                                    className={`py-3 rounded-[14px] text-[9px] font-black uppercase tracking-widest transition-all ${
                                       isCurrent ? `${colors[status]} shadow-[0_4px_20px_rgba(0,0,0,0.3)] ring-2 ring-white/10 scale-105` : 'bg-slate-950 border border-slate-800 text-slate-500 hover:bg-slate-800'
@@ -746,12 +714,13 @@ const AdminPanel: React.FC<Props> = ({
                            <button
                               onClick={async () => {
                                  if(window.confirm(`Tem certeza que deseja cancelar o pedido de ${sale.customerName}?`)) {
-                                    const updated = sales.map(s => s.id === sale.id ? { ...s, status: 'CANCELADO' as OrderStatus } : s);
-                                    onUpdateSales(updated);
-                                    try {
-                                      await supabase.from('web_orders').update({ status: 'CANCELADO' }).eq('id', sale.id);
-                                      showAdminToast("Pedido cancelado", "alert");
-                                    } catch(e) {}
+                                    const { data: changed, error } = await supabase.from('web_orders').update({ status: 'CANCELADO' }).eq('id', sale.id).select('id');
+                                    if (error || !changed || changed.length === 0) {
+                                      showAdminToast(error ? `Erro ao cancelar: ${error.message}` : 'Sem permissão para cancelar este pedido', 'error');
+                                      return;
+                                    }
+                                    onUpdateSales(sales.map(s => s.id === sale.id ? { ...s, status: 'CANCELADO' as OrderStatus } : s));
+                                    showAdminToast("Pedido cancelado", "alert");
                                  }
                               }}
                               className={`py-3 rounded-[14px] text-[9px] font-black uppercase tracking-widest transition-all ${sale.status === 'CANCELADO' ? 'bg-red-600 text-white' : 'bg-slate-950 text-red-500 border border-red-900/30 hover:bg-red-900/20'}`}
