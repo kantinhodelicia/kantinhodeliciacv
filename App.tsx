@@ -129,8 +129,9 @@ const App: React.FC = () => {
         }
 
         const { data: prods } = await supabase.from('products').select('*');
-        if (prods && prods.length > 0) {
-          const formattedProducts: Product[] = prods.map(p => ({
+        const validProds = (prods || []).filter(p => p && p.prices && typeof p.prices === 'object' && p.category);
+        if (validProds.length > 0) {
+          const formattedProducts: Product[] = validProds.map(p => ({
             id: p.id,
             name: p.name,
             description: p.description,
