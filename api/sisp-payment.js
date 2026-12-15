@@ -5,7 +5,7 @@
  *   SISP_POS_ID        → POS ID fornecido pela SISP
  *   SISP_API_KEY       → Chave/token de autenticação SISP
  *   SISP_API_URL       → URL base da API (ex: https://mc.vinti4net.cv)
- *   NEXT_PUBLIC_URL    → URL pública do site (ex: https://pizzariaponto.cv)
+ *   NEXT_PUBLIC_URL    → URL pública do site (ex: https://kantinhodeliciacv.vercel.app)
  */
 
 const SISP_API_URL = process.env.SISP_API_URL || 'https://mc.vinti4net.cv';
@@ -36,7 +36,7 @@ export default async function handler(req, res) {
   }
 
   const merchantRef = generateRef();
-  const baseUrl     = process.env.NEXT_PUBLIC_URL || 'https://pizzariaponto.cv';
+  const baseUrl     = process.env.NEXT_PUBLIC_URL || 'https://kantinhodeliciacv.vercel.app';
 
   try {
     const upstream = await fetch(`${SISP_API_URL}/payments/api/v1/transactions`, {
