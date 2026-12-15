@@ -270,7 +270,7 @@ const App: React.FC = () => {
     setTimeout(() => setToast(null), 3000);
   }, []);
 
-  // O acesso admin usa sessão Supabase (link por email) + papel staff/superadmin em user_roles.
+  // O acesso admin usa sessão Supabase (código por email) + papel staff/superadmin em user_roles.
   // A proteção real dos dados está nas regras de RLS (is_staff()).
   const handleAdminAccess = useCallback(async () => {
     const { data: access } = await supabase.rpc('current_access');
@@ -285,19 +285,6 @@ const App: React.FC = () => {
     }
   }, [loadOrders, showToast]);
 
-  const adminAccessRef = React.useRef(handleAdminAccess);
-  adminAccessRef.current = handleAdminAccess;
-
-  useEffect(() => {
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (session && localStorage.getItem('kd_admin_pending')) {
-        localStorage.removeItem('kd_admin_pending');
-        setIsAdminLoginOpen(false);
-        setTimeout(() => adminAccessRef.current(), 0);
-      }
-    });
-    return () => subscription.unsubscribe();
-  }, []);
 
   const addToCart = useCallback((product: Product, size: string) => {
     if (product.isActive === false) {
@@ -645,7 +632,7 @@ const App: React.FC = () => {
         </div>
       )}
       {isProfileOpen && user && <ProfileModal user={user} onClose={() => setIsProfileOpen(false)} onOpenAdmin={handleAdminAccess} />}
-      {isAdminLoginOpen && <AdminLogin onClose={() => setIsAdminLoginOpen(false)} />}
+      {isAdminLoginOpen && <AdminLogin onClose={() => setIsAdminLoginOpen(false)} onSuccess={() => { setIsAdminLoginOpen(false); handleAdminAccess(); }} />}
       {isAdminOpen && (
         <AdminPanel
           products={products}
