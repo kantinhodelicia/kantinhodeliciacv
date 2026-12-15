@@ -187,11 +187,12 @@ const App: React.FC = () => {
     setDeferredPrompt(null);
   };
 
-  // Sync Supabase auth user with local state
+  // Sync auth user (Firebase Google / Supabase Email OTP) with local state & close modal
   useEffect(() => {
     if (authUser) {
       setUser(authUser);
       localStorage.setItem('kd_user', JSON.stringify(authUser));
+      setIsAuthModalOpen(false);
     }
   }, [authUser]);
 
@@ -414,7 +415,7 @@ const App: React.FC = () => {
         user={user}
         cartCount={cart.length}
         onLogin={() => setIsAuthModalOpen(true)}
-        onLogout={() => { setUser(null); signOut(); }}
+        onLogout={() => { setUser(null); localStorage.removeItem('kd_user'); signOut(); }}
         onOpenProfile={() => setIsProfileOpen(true)}
         onOpenAdmin={handleAdminAccess}
         backgroundUrl={headerBg}
