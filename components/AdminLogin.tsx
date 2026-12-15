@@ -18,12 +18,14 @@ const AdminLogin: React.FC<Props> = ({ onClose, onSuccess }) => {
     e?.preventDefault();
     setError('');
     setLoading(true);
+    localStorage.setItem('kd_admin_pending', '1');
     const { error: otpError } = await supabase.auth.signInWithOtp({
       email: email.trim(),
-      options: { shouldCreateUser: true },
+      options: { shouldCreateUser: true, emailRedirectTo: window.location.origin },
     });
     setLoading(false);
     if (otpError) {
+      localStorage.removeItem('kd_admin_pending');
       setError(otpError.message || 'Não foi possível enviar o código. Tente novamente.');
       return;
     }
@@ -58,7 +60,7 @@ const AdminLogin: React.FC<Props> = ({ onClose, onSuccess }) => {
         <p className="text-slate-400 text-sm mb-6">
           {step === 'email'
             ? 'Enviamos um código para o email da conta de administrador.'
-            : <>Código enviado para <strong className="text-white">{email}</strong>. Copie-o do email e cole abaixo.</>}
+            : <>Código enviado para <strong className="text-white">{email}</strong>. Cole o código do email abaixo. Se o email trouxer só um link, clique nele para entrar.</>}
         </p>
 
         {error && (

@@ -286,6 +286,20 @@ const App: React.FC = () => {
   }, [loadOrders, showToast]);
 
 
+  // Alternativa ao código: se o email trouxer um link, o login completa-se ao voltar ao site.
+  const adminAccessRef = React.useRef(handleAdminAccess);
+  adminAccessRef.current = handleAdminAccess;
+  useEffect(() => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (session && localStorage.getItem('kd_admin_pending')) {
+        localStorage.removeItem('kd_admin_pending');
+        setIsAdminLoginOpen(false);
+        setTimeout(() => adminAccessRef.current(), 0);
+      }
+    });
+    return () => subscription.unsubscribe();
+  }, []);
+
   const addToCart = useCallback((product: Product, size: string) => {
     if (product.isActive === false) {
       showToast('Sabor temporariamente indisponível', 'error');
