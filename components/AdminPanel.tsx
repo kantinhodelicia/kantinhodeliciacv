@@ -90,9 +90,31 @@ const AdminPanel: React.FC<Props> = ({
   };
 
   const handleSaveOperations = async () => {
+    const { data: s, error: readError } = await supabase.from('restaurant_settings').select('*').eq('id', 1).single();
+    if (readError || !s) {
+      showAdminToast(`Não foi possível ler as definições: ${readError?.message || 'sem dados'}`, 'error');
+      return;
+    }
+    const { error } = await supabase.rpc('admin_update_settings', {
+      p_payload: {
+        name: s.name, tagline: s.tagline, about: s.about, address: s.address,
+        phone_play: s.phone_play, phone_swag: s.phone_swag, phone_fixo: s.phone_fixo,
+        instagram: s.instagram_handle, facebook: s.facebook_handle, tiktok: s.tiktok_handle,
+        box_fee_cve: Math.round(tempBoxPrice),
+        delivery_notes: s.delivery_notes,
+        loyalty_configured: s.loyalty_configured,
+        loyalty_points_per_100_cve: s.loyalty_points_per_100_cve,
+        loyalty_cve_per_point: s.loyalty_cve_per_point,
+        loyalty_min_redeem_points: s.loyalty_min_redeem_points
+      }
+    });
+    if (error) {
+      showAdminToast(`Não foi possível guardar a taxa da caixa: ${error.message}`, 'error');
+      return;
+    }
     onUpdateBoxPrice(tempBoxPrice);
     onUpdateMinOrder(tempMinOrder);
-    showAdminToast("Parâmetros aplicados só neste navegador (ainda não são gravados no servidor)", "info");
+    showAdminToast("Taxa da caixa guardada. O pedido mínimo fica só neste navegador.", "success");
   };
 
   const stats = useMemo(() => {
@@ -802,27 +824,67 @@ const AdminPanel: React.FC<Props> = ({
                 isActive: editingProduct ? editingProduct.isActive : true
               };
 
+              // Pizzas/calzones vivem no Supabase (admin_upsert_product); outras categorias (ex.: bebidas) ficam só neste navegador.
+              if (category === 'PIZZAS') {
+                const sizeCode: Record<string, string> = { FAMILIAR: 'familiar', MEDIO: 'medio', PEQ: 'pequeno' };
+                const isDbProduct = editingProduct && /^[0-9]+$/.test(String(editingProduct.id));
+                let slug = name.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+                let categorySlug = 'pizzas';
+                let ingredients: string[] = [];
+                const sizes: any[] = Object.entries(prices).map(([k, v]) => ({
+                  code: sizeCode[k], price_cve: v, price_to_confirm: false, is_available: true
+                }));
+
+                if (isDbProduct) {
+                  const { data: current, error: readError } = await supabase
+                    .from('products')
+                    .select('slug, categories(slug), product_sizes(size_code, price_cve, price_to_confirm), product_ingredients(ingredients(name))')
+                    .eq('id', Number(editingProduct!.id))
+                    .single();
+                  if (readError || !current) {
+                    showAdminToast(`Não foi possível ler o produto: ${readError?.message || 'não encontrado'}`, 'error');
+                    return;
+                  }
+                  slug = (current as any).slug;
+                  categorySlug = (current as any).categories?.slug || 'pizzas';
+                  ingredients = ((current as any).product_ingredients || []).map((x: any) => x.ingredients?.name).filter(Boolean);
+                  // Tamanhos retirados no formulário ficam indisponíveis (mantendo o preço guardado).
+                  for (const s of ((current as any).product_sizes || [])) {
+                    if (!sizes.some(x => x.code === s.size_code)) {
+                      sizes.push({ code: s.size_code, price_cve: s.price_to_confirm ? null : s.price_cve, price_to_confirm: !!s.price_to_confirm, is_available: false });
+                    }
+                  }
+                }
+
+                const { data: saved, error: saveError } = await supabase.rpc('admin_upsert_product', {
+                  p_payload: {
+                    id: isDbProduct ? Number(editingProduct!.id) : null,
+                    slug,
+                    category_slug: categorySlug,
+                    name: name.trim(),
+                    description: description.trim(),
+                    is_active: newProduct.isActive,
+                    sort_order: isDbProduct ? undefined : products.length + 1,
+                    sizes,
+                    ingredients
+                  }
+                });
+                if (saveError) {
+                  showAdminToast(`Não foi possível guardar: ${saveError.message}`, 'error');
+                  return;
+                }
+                if (!isDbProduct && saved && (saved as any).id) newProduct.id = String((saved as any).id);
+                showAdminToast(editingProduct ? "Produto atualizado!" : "Produto criado!", "success");
+              } else {
+                showAdminToast("Produto guardado só neste navegador (categoria sem base de dados)", "info");
+              }
+
               if (editingProduct) {
                 onUpdateProducts(products.map(p => p.id === editingProduct.id ? newProduct : p));
               } else {
                 onUpdateProducts([...products, newProduct]);
               }
 
-              try {
-                await supabase.from('products').upsert({
-                  id: newProduct.id,
-                  name: newProduct.name,
-                  description: newProduct.description,
-                  prices: newProduct.prices,
-                  category: newProduct.category,
-                  is_active: newProduct.isActive,
-                  image: newProduct.image
-                });
-                showAdminToast(editingProduct ? "Produto atualizado!" : "Produto criado!", "success");
-              } catch(e) {
-                showAdminToast("Erro ao salvar no banco", "error");
-              }
-              
               setIsAddingProduct(false);
               setEditingProduct(null);
             }} className="space-y-6">
