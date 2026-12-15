@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import AdminDashboard from './AdminDashboard';
+import AdminOrders from './AdminOrders';
 
 export interface IPTVChannel {
   name: string;
@@ -116,6 +117,18 @@ const AdminPanel: React.FC<Props> = ({
     onUpdateBoxPrice(tempBoxPrice);
     onUpdateMinOrder(tempMinOrder);
     showAdminToast("Taxa da caixa guardada. O pedido mínimo fica só neste navegador.", "success");
+  };
+
+  const handleOrderStatus = async (sale: SaleRecord, status: OrderStatus) => {
+    if (sale.status === status) return;
+    const { data: changed, error } = await supabase.from('web_orders').update({ status }).eq('id', sale.id).select('id');
+    if (error || !changed || changed.length === 0) {
+      console.error('Falha ao atualizar status', error);
+      showAdminToast(error ? `Erro ao atualizar: ${error.message}` : 'Sem permissão para atualizar este pedido', 'error');
+      return;
+    }
+    onUpdateSales(sales.map(s => s.id === sale.id ? { ...s, status } : s));
+    showAdminToast(status === 'CANCELADO' ? 'Pedido cancelado' : `Pedido atualizado para ${status}`, status === 'CANCELADO' ? 'alert' : 'success');
   };
 
   const stats = useMemo(() => {
@@ -641,129 +654,8 @@ const AdminPanel: React.FC<Props> = ({
           </div>
         )}
 
-        {/* VIEW: PEDIDOS (GESTÃO DE VENDAS) */}
         {activeView === 'PEDIDOS' && (
-          <div className="space-y-6 md:space-y-8 animate-in fade-in duration-500 w-full overflow-hidden">
-             <div className="flex flex-col md:flex-row justify-between items-start md:items-end gap-6">
-                <div className="w-full">
-                   <h2 className="text-4xl md:text-5xl font-black uppercase tracking-tighter italic whitespace-normal">Gestão de <span className="text-red-600">Pedidos</span></h2>
-                   <p className="text-slate-500 text-xs md:text-sm mt-2 font-medium break-words">Controle o andamento e status de cada venda em tempo real.</p>
-                </div>
-                <div className="flex bg-slate-900 border border-slate-800 rounded-[20px] md:rounded-full p-1 w-full md:w-auto overflow-x-auto scrollbar-hide">
-                   <button 
-                     onClick={() => setOrderFilter('ATIVOS')}
-                     className={`flex-1 md:flex-none whitespace-nowrap px-6 md:px-8 py-3 rounded-[16px] md:rounded-full font-black text-[10px] uppercase tracking-widest transition-all ${orderFilter === 'ATIVOS' ? 'bg-red-600 text-white shadow-lg' : 'text-slate-500 hover:text-white'}`}
-                   >
-                     Em Andamento
-                   </button>
-                   <button 
-                     onClick={() => setOrderFilter('HISTORICO')}
-                     className={`flex-1 md:flex-none whitespace-nowrap px-6 md:px-8 py-3 rounded-[16px] md:rounded-full font-black text-[10px] uppercase tracking-widest transition-all ${orderFilter === 'HISTORICO' ? 'bg-red-600 text-white shadow-lg' : 'text-slate-500 hover:text-white'}`}
-                   >
-                     Finalizados
-                   </button>
-                </div>
-             </div>
-
-             <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-6">
-                {sales
-                  .filter(s => orderFilter === 'ATIVOS' ? ['RECEBIDO', 'PREPARO', 'PRONTO', 'ENTREGUE'].includes(s.status) : ['CONCLUIDO', 'CANCELADO'].includes(s.status))
-                  .sort((a,b) => b.timestamp - a.timestamp)
-                  .map(sale => (
-                  <div key={sale.id} className="bg-slate-900/60 backdrop-blur-xl border border-slate-800 rounded-[32px] p-8 flex flex-col hover:border-slate-600 transition-colors">
-                     <div className="flex justify-between items-start mb-6">
-                        <div>
-                           <h3 className="text-xl font-black text-white leading-tight">{sale.customerName}</h3>
-                           <p className="text-xs text-slate-500 font-bold mt-1">{sale.customerPhone || 'Sem telefone'}</p>
-                           <p className="text-[9px] text-slate-600 font-black mt-2">{new Date(sale.timestamp).toLocaleTimeString()}</p>
-                        </div>
-                        <div className="text-right">
-                           <p className="text-2xl font-black text-emerald-500">{sale.total}$</p>
-                           <p className="text-[9px] font-black text-slate-500 uppercase tracking-widest">{sale.paymentMethod || 'DINHEIRO'}</p>
-                        </div>
-                     </div>
-                     
-                     <div className="bg-slate-950/70 rounded-[20px] p-5 mb-6 flex-1 border border-slate-800/50">
-                        <p className="text-xs text-slate-300 font-medium leading-relaxed">{sale.itemsDetail}</p>
-                        {sale.notes && (
-                           <div className="mt-4 pt-4 border-t border-slate-800/50">
-                              <p className="text-[10px] font-black text-yellow-500 uppercase tracking-widest mb-1.5 flex items-center gap-2">
-                                <AlertCircle className="w-3 h-3" /> Observação do Cliente:
-                              </p>
-                              <p className="text-xs text-yellow-500/80 italic">"{sale.notes}"</p>
-                           </div>
-                        )}
-                        <div className="mt-5 flex items-center gap-2">
-                           <span className="text-[10px] font-black text-red-500 uppercase tracking-widest bg-red-500/10 px-3 py-1.5 rounded-lg border border-red-500/20">
-                              Destino: {sale.zoneName || 'Retirada Local'}
-                           </span>
-                        </div>
-                     </div>
-
-                     <div className="space-y-3">
-                        <p className="text-[10px] font-black text-slate-500 uppercase tracking-[0.2em] text-center mb-2">Alterar Status</p>
-                        <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-2 gap-2">
-                           {['RECEBIDO', 'PREPARO', 'PRONTO', 'ENTREGUE', 'CONCLUIDO'].map((status) => {
-                              const isCurrent = sale.status === status;
-                              const colors: Record<string, string> = {
-                                'RECEBIDO': 'bg-slate-700 text-white',
-                                'PREPARO': 'bg-yellow-600 text-white',
-                                'PRONTO': 'bg-orange-500 text-white',
-                                'ENTREGUE': 'bg-blue-500 text-white',
-                                'CONCLUIDO': 'bg-emerald-600 text-white',
-                              };
-                              return (
-                                <button
-                                   key={status}
-                                   onClick={async () => {
-                                      if (isCurrent) return;
-                                      const { data: changed, error } = await supabase.from('web_orders').update({ status }).eq('id', sale.id).select('id');
-                                      if (error || !changed || changed.length === 0) {
-                                        console.error('Falha ao atualizar status', error);
-                                        showAdminToast(error ? `Erro ao atualizar: ${error.message}` : 'Sem permissão para atualizar este pedido', 'error');
-                                        return;
-                                      }
-                                      onUpdateSales(sales.map(s => s.id === sale.id ? { ...s, status: status as OrderStatus } : s));
-                                      showAdminToast(`Pedido atualizado para ${status}`, "success");
-                                   }}
-                                   className={`py-3 rounded-[14px] text-[9px] font-black uppercase tracking-widest transition-all ${
-                                      isCurrent ? `${colors[status]} shadow-[0_4px_20px_rgba(0,0,0,0.3)] ring-2 ring-white/10 scale-105` : 'bg-slate-950 border border-slate-800 text-slate-500 hover:bg-slate-800'
-                                   }`}
-                                >
-                                   {status}
-                                </button>
-                              );
-                           })}
-                           <button
-                              onClick={async () => {
-                                 if(window.confirm(`Tem certeza que deseja cancelar o pedido de ${sale.customerName}?`)) {
-                                    const { data: changed, error } = await supabase.from('web_orders').update({ status: 'CANCELADO' }).eq('id', sale.id).select('id');
-                                    if (error || !changed || changed.length === 0) {
-                                      showAdminToast(error ? `Erro ao cancelar: ${error.message}` : 'Sem permissão para cancelar este pedido', 'error');
-                                      return;
-                                    }
-                                    onUpdateSales(sales.map(s => s.id === sale.id ? { ...s, status: 'CANCELADO' as OrderStatus } : s));
-                                    showAdminToast("Pedido cancelado", "alert");
-                                 }
-                              }}
-                              className={`py-3 rounded-[14px] text-[9px] font-black uppercase tracking-widest transition-all ${sale.status === 'CANCELADO' ? 'bg-red-600 text-white' : 'bg-slate-950 text-red-500 border border-red-900/30 hover:bg-red-900/20'}`}
-                           >
-                              Cancelar
-                           </button>
-                        </div>
-                     </div>
-                  </div>
-                ))}
-                
-                {sales.filter(s => orderFilter === 'ATIVOS' ? ['RECEBIDO', 'PREPARO', 'PRONTO', 'ENTREGUE'].includes(s.status) : ['CONCLUIDO', 'CANCELADO'].includes(s.status)).length === 0 && (
-                   <div className="col-span-full py-24 flex flex-col items-center justify-center border-2 border-dashed border-slate-800 rounded-[40px]">
-                      <Receipt className="w-16 h-16 text-slate-700 mb-6" />
-                      <p className="text-slate-500 font-black text-sm uppercase tracking-widest">A fila está vazia</p>
-                      <p className="text-[10px] text-slate-600 mt-2 font-bold">Nenhum pedido {orderFilter === 'ATIVOS' ? 'em andamento' : 'no histórico'} para consultar.</p>
-                   </div>
-                )}
-             </div>
-          </div>
+           <AdminOrders sales={sales} onChangeStatus={handleOrderStatus} />
         )}
 
         {activeView === 'DASHBOARD' && (
