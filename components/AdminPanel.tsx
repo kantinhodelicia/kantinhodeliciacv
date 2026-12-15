@@ -68,7 +68,8 @@ const AdminPanel: React.FC<Props> = ({
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [isAddingProduct, setIsAddingProduct] = useState(false);
   const [formCategory, setFormCategory] = useState<string>('PIZZAS');
-  const [orderFilter, setOrderFilter] = useState<'ATIVOS' | 'HISTORICO'>('ATIVOS');
+  const [menuQuery, setMenuQuery] = useState('');
+  const [menuFilter, setMenuFilter] = useState<'TODOS' | 'ATIVOS' | 'OFF'>('TODOS');
 
   const [iptvChannels, setIptvChannels] = useState<IPTVChannel[]>(() => {
     const saved = localStorage.getItem('kd_iptv_playlist');
@@ -130,6 +131,15 @@ const AdminPanel: React.FC<Props> = ({
     onUpdateSales(sales.map(s => s.id === sale.id ? { ...s, status } : s));
     showAdminToast(status === 'CANCELADO' ? 'Pedido cancelado' : `Pedido atualizado para ${status}`, status === 'CANCELADO' ? 'alert' : 'success');
   };
+
+  const visibleProducts = useMemo(() => {
+    const cat = selectedCategory || categories[0];
+    const q = menuQuery.trim().toLowerCase();
+    return products
+      .filter(p => p.category === cat)
+      .filter(p => menuFilter === 'TODOS' || (menuFilter === 'ATIVOS' ? p.isActive : !p.isActive))
+      .filter(p => !q || p.name.toLowerCase().includes(q) || (p.description || '').toLowerCase().includes(q));
+  }, [products, categories, selectedCategory, menuQuery, menuFilter]);
 
   const stats = useMemo(() => {
     const total = sales.reduce((acc, s) => acc + s.total, 0);
@@ -561,34 +571,72 @@ const AdminPanel: React.FC<Props> = ({
               </button>
             </div>
 
+            {/* Resumo + pesquisa + filtro */}
+            <div className="flex flex-col md:flex-row gap-3 md:items-center">
+              <div className="relative flex-1">
+                <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-600" />
+                <input
+                  value={menuQuery}
+                  onChange={e => setMenuQuery(e.target.value)}
+                  placeholder="Procurar produto por nome ou ingrediente"
+                  className="w-full bg-slate-900 border border-slate-800 rounded-2xl py-4 pl-11 pr-10 text-xs text-white outline-none focus:border-red-600 placeholder:text-slate-600"
+                />
+                {menuQuery && (
+                  <button onClick={() => setMenuQuery('')} className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-slate-500 hover:text-white"><X className="w-4 h-4" /></button>
+                )}
+              </div>
+              <div className="flex gap-2 overflow-x-auto scrollbar-hide">
+                {([['TODOS', 'Todos'], ['ATIVOS', 'Disponíveis'], ['OFF', 'Indisponíveis']] as const).map(([id, label]) => (
+                  <button
+                    key={id}
+                    onClick={() => setMenuFilter(id)}
+                    className={`whitespace-nowrap px-4 py-3 rounded-xl border text-[10px] font-black uppercase tracking-widest transition-all ${menuFilter === id ? 'bg-white text-gray-900 border-white' : 'bg-slate-900 border-slate-800 text-slate-500 hover:text-white'}`}
+                  >
+                    {label}{id === 'OFF' && products.some(p => !p.isActive) ? ` · ${products.filter(p => !p.isActive).length}` : ''}
+                  </button>
+                ))}
+              </div>
+            </div>
+
             {/* Abas de Categorias */}
-            <div className="flex gap-3 overflow-x-auto pb-4 scrollbar-hide flex-nowrap -mx-6 px-6 md:mx-0 md:px-0">
+            <div className="flex gap-3 overflow-x-auto pb-2 scrollbar-hide flex-nowrap -mx-6 px-6 md:mx-0 md:px-0">
                {categories.map(cat => (
-                 <button 
+                 <button
                    key={cat}
                    onClick={() => setSelectedCategory(cat)}
-                   className={`px-6 py-3 rounded-full font-black text-[10px] uppercase tracking-widest transition-all ${
-                     (selectedCategory === cat || (!selectedCategory && cat === categories[0])) 
-                        ? 'bg-red-600 text-white shadow-[0_0_20px_rgba(220,38,38,0.4)]' 
+                   className={`whitespace-nowrap px-6 py-3 rounded-full font-black text-[10px] uppercase tracking-widest transition-all ${
+                     (selectedCategory === cat || (!selectedCategory && cat === categories[0]))
+                        ? 'bg-red-600 text-white shadow-[0_0_20px_rgba(220,38,38,0.4)]'
                         : 'bg-slate-900 border border-slate-800 text-slate-500 hover:text-white'
                    }`}
                  >
-                   {cat}
+                   {cat} <span className="opacity-60">· {products.filter(p => p.category === cat).length}</span>
                  </button>
                ))}
             </div>
 
             {/* Grade de Produtos */}
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
-               {products
-                 .filter(p => p.category === (selectedCategory || categories[0]))
-                 .map(product => (
-                 <div key={product.id} className={`bg-slate-900/60 backdrop-blur-xl border rounded-[32px] p-6 transition-all ${product.isActive ? 'border-slate-800 hover:border-slate-600' : 'border-red-500/30 opacity-60'}`}>
-                    <div className="flex gap-4 items-start mb-4">
-                       {product.image && <img src={product.image} alt={product.name} className="w-16 h-16 rounded-2xl object-cover border border-slate-800 flex-shrink-0" />}
-                       <div className="flex-1 flex justify-between items-start">
-                          <h3 className="text-xl font-black text-white pr-4 leading-tight">{product.name}</h3>
-                          <button 
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
+               {visibleProducts.length === 0 && (
+                 <div className="col-span-full py-16 flex flex-col items-center justify-center border-2 border-dashed border-slate-800 rounded-[32px] text-center px-6">
+                   <Pizza className="w-12 h-12 text-slate-700 mb-4" />
+                   <p className="text-slate-500 font-black text-sm uppercase tracking-widest">Nenhum produto encontrado</p>
+                   <p className="text-[11px] text-slate-600 mt-2 font-bold">Mude a categoria, o filtro ou a pesquisa.</p>
+                 </div>
+               )}
+               {visibleProducts.map(product => (
+                 <div key={product.id} className={`bg-slate-900/60 backdrop-blur-xl border rounded-[28px] p-5 md:p-6 transition-all ${product.isActive ? 'border-slate-800 hover:border-slate-600' : 'border-red-500/30'}`}>
+                    <div className={`flex gap-4 items-start mb-4 ${product.isActive ? '' : 'opacity-60'}`}>
+                       {product.image ? <img src={product.image} alt={product.name} className="w-16 h-16 rounded-2xl object-cover border border-slate-800 flex-shrink-0" /> : <div className="w-16 h-16 rounded-2xl bg-slate-800 flex items-center justify-center flex-shrink-0"><Pizza className="w-6 h-6 text-slate-600" /></div>}
+                       <div className="flex-1 min-w-0">
+                          <h3 className="text-lg font-black text-white leading-tight line-clamp-2 break-words">{product.name}</h3>
+                          <span className={`inline-block mt-2 px-2.5 py-1 rounded-lg border text-[9px] font-black uppercase tracking-widest ${product.isActive ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30' : 'bg-red-500/10 text-red-400 border-red-500/30'}`}>
+                            {product.isActive ? 'Disponível' : 'Indisponível'}
+                          </span>
+                       </div>
+                       <div className="flex-shrink-0">
+                          <button
+                            aria-label={product.isActive ? 'Marcar como indisponível' : 'Marcar como disponível'}
                             onClick={async () => {
                               const nextActive = !product.isActive;
                               if (/^[0-9]+$/.test(String(product.id))) {
@@ -607,13 +655,14 @@ const AdminPanel: React.FC<Props> = ({
                           </button>
                        </div>
                     </div>
-                    <p className="text-xs text-slate-500 mb-6 line-clamp-2 h-8 leading-relaxed">{product.description}</p>
-                    
-                    <div className="flex flex-wrap gap-2 mb-6 min-h-[30px]">
+                    <p className="text-xs text-slate-500 mb-4 line-clamp-2 min-h-[2rem] leading-relaxed">{product.description}</p>
+
+                    <div className="flex flex-wrap gap-2 mb-5 min-h-[30px]">
+                      {Object.keys(product.prices).length === 0 && <span className="text-[10px] font-bold text-amber-500">Sem preço definido</span>}
                       {Object.entries(product.prices).map(([size, price]) => (
                         <div key={size} className="bg-slate-950 px-3 py-1.5 rounded-xl border border-slate-800 flex items-center">
-                           <span className="text-[9px] font-black text-slate-500 uppercase mr-2">{size}</span>
-                           <span className="text-xs font-bold text-white">${price}</span>
+                           <span className="text-[9px] font-black text-slate-500 uppercase mr-2">{size === 'UN' ? 'Único' : size}</span>
+                           <span className="text-xs font-bold text-white">{price}$</span>
                         </div>
                       ))}
                     </div>
@@ -667,7 +716,7 @@ const AdminPanel: React.FC<Props> = ({
       {isAddingProduct && (
         <div className="fixed inset-0 z-[600] flex items-center justify-center p-6">
           <div className="absolute inset-0 bg-black/90 backdrop-blur-md animate-in fade-in duration-300" onClick={() => setIsAddingProduct(false)}></div>
-          <div className="relative w-full max-w-2xl bg-slate-950 border border-slate-800 rounded-[48px] p-10 shadow-3xl max-h-[90vh] overflow-y-auto scrollbar-hide animate-in zoom-in-95 duration-300">
+          <div className="relative w-full max-w-2xl bg-slate-950 border border-slate-800 rounded-[32px] md:rounded-[48px] p-6 md:p-10 shadow-3xl max-h-[90vh] overflow-y-auto scrollbar-hide animate-in zoom-in-95 duration-300">
             <h3 className="text-3xl font-black text-white uppercase tracking-tighter italic mb-8">
               {editingProduct ? 'Editar ' : 'Novo '}<span className="text-red-600">Produto</span>
             </h3>
@@ -769,7 +818,7 @@ const AdminPanel: React.FC<Props> = ({
               setEditingProduct(null);
             }} className="space-y-6">
               
-              <div className="grid grid-cols-2 gap-6">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 <div className="space-y-3">
                   <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1">Nome do Produto</label>
                   <input name="name" defaultValue={editingProduct?.name} required className="w-full bg-slate-900 border border-slate-800 rounded-2xl p-5 text-sm font-bold text-white focus:border-red-600 outline-none transition-all placeholder:text-slate-700 hover:border-slate-700" placeholder="Ex: Pizza Margherita" />
@@ -835,10 +884,10 @@ const AdminPanel: React.FC<Props> = ({
       )}
 
       {adminToast && (
-        <div className={`fixed bottom-12 left-1/2 -translate-x-1/2 z-[1000] px-12 py-6 rounded-[32px] shadow-3xl font-black text-[11px] uppercase tracking-widest animate-in slide-in-from-bottom-10 flex items-center gap-4 ${
-          adminToast.type === 'alert' ? 'bg-red-600 text-white animate-bounce' : 'bg-emerald-600 text-white'
+        <div className={`fixed bottom-24 md:bottom-12 left-1/2 -translate-x-1/2 z-[1000] w-[calc(100%-2rem)] md:w-auto max-w-xl justify-center text-center px-6 md:px-12 py-5 md:py-6 rounded-[32px] shadow-3xl font-black text-[11px] uppercase tracking-widest animate-in slide-in-from-bottom-10 flex items-center gap-4 ${
+          adminToast.type === 'alert' ? 'bg-red-600 text-white animate-bounce' : adminToast.type === 'error' ? 'bg-red-700 text-white' : adminToast.type === 'info' ? 'bg-slate-700 text-white' : 'bg-emerald-600 text-white'
         }`}>
-          {adminToast.type === 'alert' ? <Bell className="w-5 h-5 fill-current" /> : <CheckCircle2 className="w-5 h-5" />}
+          {adminToast.type === 'alert' ? <Bell className="w-5 h-5 fill-current" /> : adminToast.type === 'error' ? <AlertCircle className="w-5 h-5" /> : <CheckCircle2 className="w-5 h-5" />}
           {adminToast.message}
         </div>
       )}
