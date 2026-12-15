@@ -92,6 +92,8 @@ const AdminPanel: React.FC<Props> = ({
     showAdminToast("Studio atualizado só neste navegador (ainda não é gravado no servidor)", "info");
   };
 
+  const opsDirty = tempBoxPrice !== boxPrice || tempMinOrder !== minOrder;
+
   const handleSaveOperations = async () => {
     const { data: s, error: readError } = await supabase.from('restaurant_settings').select('*').eq('id', 1).single();
     if (readError || !s) {
@@ -438,12 +440,16 @@ const AdminPanel: React.FC<Props> = ({
                   <h2 className="text-4xl md:text-5xl font-black uppercase tracking-tighter italic">Definições <span className="text-red-600">Sistema</span></h2>
                   <p className="text-slate-500 text-xs md:text-sm mt-2 font-medium">Controle de taxas, pagamentos e parâmetros operacionais.</p>
                 </div>
-                <button 
-                  onClick={handleSaveOperations}
-                  className="w-full md:w-auto bg-emerald-600 hover:bg-emerald-500 text-white px-8 md:px-10 py-4 md:py-5 rounded-[20px] md:rounded-[24px] font-black text-[11px] uppercase tracking-widest flex justify-center items-center gap-3 shadow-2xl transition-all"
-                >
-                  <Save className="w-4 h-4" /> Salvar Operações
-                </button>
+                <div className="w-full md:w-auto flex flex-col items-stretch md:items-end gap-2">
+                  <button
+                    onClick={handleSaveOperations}
+                    disabled={!opsDirty}
+                    className="w-full md:w-auto bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-800 disabled:text-slate-500 disabled:cursor-not-allowed text-white px-8 md:px-10 py-4 md:py-5 rounded-[20px] md:rounded-[24px] font-black text-[11px] uppercase tracking-widest flex justify-center items-center gap-3 shadow-2xl transition-all"
+                  >
+                    <Save className="w-4 h-4" /> {opsDirty ? 'Guardar alterações' : 'Tudo guardado'}
+                  </button>
+                  {opsDirty && <span className="text-[10px] font-black uppercase tracking-widest text-amber-400 text-center md:text-right">Alterações por guardar</span>}
+                </div>
              </div>
 
              <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 md:gap-10">
@@ -469,7 +475,7 @@ const AdminPanel: React.FC<Props> = ({
                             />
                             <span className="text-emerald-500 font-black text-2xl">$</span>
                          </div>
-                         <p className="text-[9px] font-bold text-slate-600 italic">Aplicado a cada pizza individual.</p>
+                         <p className="text-[10px] font-bold text-slate-500 leading-relaxed">Somada a cada pizza do pedido. <span className="text-emerald-500">Guardado no servidor</span>, vale para todos os clientes.</p>
                       </div>
 
                       <div className="bg-slate-950 border border-slate-800 rounded-[32px] p-8 space-y-4">
@@ -486,7 +492,7 @@ const AdminPanel: React.FC<Props> = ({
                             />
                             <span className="text-emerald-500 font-black text-2xl">$</span>
                          </div>
-                         <p className="text-[9px] font-bold text-slate-600 italic">Impede checkout abaixo deste valor.</p>
+                         <p className="text-[10px] font-bold text-slate-500 leading-relaxed">Impede finalizar abaixo deste valor. <span className="text-amber-400">Guardado só neste navegador</span> por agora.</p>
                       </div>
                    </div>
 
@@ -498,9 +504,7 @@ const AdminPanel: React.FC<Props> = ({
                             <p className="text-[9px] font-bold text-slate-600">Aceitar stablecoins no checkout digital</p>
                          </div>
                       </div>
-                      <div className="w-14 h-7 bg-emerald-600 rounded-full relative cursor-pointer">
-                         <div className="absolute right-1 top-1 w-5 h-5 bg-white rounded-full"></div>
-                      </div>
+                      <span className="px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-900 text-[9px] font-black uppercase tracking-widest text-slate-400 whitespace-nowrap">Em breve</span>
                    </div>
                 </div>
 
@@ -520,9 +524,7 @@ const AdminPanel: React.FC<Props> = ({
                               <p className="text-[9px] font-bold text-slate-600">Clientes não poderão ver o cardápio</p>
                            </div>
                         </div>
-                        <div className="w-14 h-7 bg-slate-800 rounded-full relative cursor-not-allowed">
-                           <div className="absolute left-1 top-1 w-5 h-5 bg-slate-600 rounded-full"></div>
-                        </div>
+                        <span className="px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-900 text-[9px] font-black uppercase tracking-widest text-slate-400 whitespace-nowrap">Em breve</span>
                       </div>
 
                       <div className="flex items-center justify-between p-6 bg-slate-950/40 rounded-[32px] border border-slate-800 group hover:border-red-600/30 transition-all">
@@ -544,8 +546,8 @@ const AdminPanel: React.FC<Props> = ({
 
                    <div className="flex-1 flex flex-col items-center justify-center border-2 border-dashed border-slate-800 rounded-[40px] p-10 text-center">
                       <Sparkles className="w-12 h-12 text-yellow-500/20 mb-4" />
-                      <p className="text-slate-500 text-[10px] font-black uppercase tracking-[0.3em]">Operações Blindadas</p>
-                      <p className="text-[9px] text-slate-600 font-bold mt-2 max-w-[200px]">As alterações financeiras refletem instantaneamente no carrinho do cliente.</p>
+                      <p className="text-slate-500 text-[10px] font-black uppercase tracking-[0.3em]">Onde fica guardado</p>
+                      <p className="text-[10px] text-slate-500 font-bold mt-3 max-w-[260px] leading-relaxed">Taxa da caixa e disponibilidade dos produtos: servidor (todos os clientes). Pedido mínimo e som: só neste navegador.</p>
                    </div>
                 </div>
              </div>
