@@ -26,26 +26,27 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     const syncProfile = async (userId: string, email?: string, name?: string) => {
         try {
-            // 1. Tentar carregar perfil existente
+            // 1. Tentar carregar perfil existente (id = auth.users.id no Supabase)
             let { data: profile, error: fetchError } = await supabase
                 .from('profiles')
                 .select('*')
-                .eq('user_id', userId)
+                .eq('id', userId)
                 .single();
-            
+
             // 2. Se não existir, criar (Garante que Google e Email novos funcionem)
             if (!profile || fetchError) {
                 const pendingName = localStorage.getItem('kd_pending_name');
                 const finalName = name || pendingName || email?.split('@')[0] || 'Cliente';
                 localStorage.removeItem('kd_pending_name');
-                
+
                 const { data: newProfile, error: insertError } = await supabase
                     .from('profiles')
-                    .insert([{ 
-                        name: finalName, 
-                        email: email, 
-                        user_id: userId, 
-                        level: 'BRONZE' 
+                    .insert([{
+                        id: userId,
+                        name: finalName,
+                        full_name: finalName,
+                        email: email,
+                        level: 'BRONZE'
                     }])
                     .select()
                     .single();
