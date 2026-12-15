@@ -15,7 +15,7 @@ export const PIZZAS: ExtendedProduct[] = [
     prices: { FAMILIAR: 800, MEDIO: 750, PEQ: 500 }, 
     category: 'PIZZAS', 
     isPopular: true,
-    image: "https://media.istockphoto.com/id/500291118/photo/delicious-mozzarella-pizza-slice-on-white-background.jpg?s=612x612&w=0&k=20&c=WlQo8-Tv3b7ll98Q5IhN0y-FMquldRvggyC0qHFsrDE="
+    image: "/pizzas/marguerita.jpg"
   },
   { 
     id: '2', 
@@ -24,7 +24,7 @@ export const PIZZAS: ExtendedProduct[] = [
     prices: { FAMILIAR: 950, MEDIO: 850, PEQ: 650 }, 
     category: 'PIZZAS', 
     isChefChoice: true,
-    image: "https://images.unsplash.com/photo-1513104890138-7c749659a591?auto=format&fit=crop&q=80&w=600"
+    image: "/pizzas/4-queijos.jpg"
   },
   { 
     id: '8', 
@@ -56,10 +56,10 @@ export const PIZZAS: ExtendedProduct[] = [
   { id: '16', name: "CAMARÃO", description: "Camarão, queijo, molho tomate", prices: { FAMILIAR: 1200, MEDIO: 1000 }, category: 'PIZZAS', isChefChoice: true, image: "https://images.unsplash.com/photo-1513104890138-7c749659a591?auto=format&fit=crop&q=80&w=600" },
   { id: '17', name: "MADÁ", description: "Queijo, molho tomate, chouriço, bacon, camarão e ananás", prices: { FAMILIAR: 1500 }, category: 'PIZZAS', isPopular: true, image: "https://images.unsplash.com/photo-1590947132387-155cc02f3212?auto=format&fit=crop&q=80&w=600" },
   { id: '18', name: "CALZONE", description: "Frango ou Chouriço/Presunto, Cogumelo, Atum e Cebola", prices: { FAMILIAR: 850 }, category: 'PIZZAS', image: "https://images.unsplash.com/photo-1513104890138-7c749659a591?auto=format&fit=crop&q=80&w=600" },
-  { id: '3', name: "FIAMBRE", description: "Fiambre, Queijo e molho tomate", prices: { FAMILIAR: 850, MEDIO: 800, PEQ: 600 }, category: 'PIZZAS', image: "https://images.unsplash.com/photo-1511688855354-934c9c4033c5?auto=format&fit=crop&q=80&w=600" },
-  { id: '4', name: "FRANGO", description: "Frango, queijo, molho tomate", prices: { FAMILIAR: 850, MEDIO: 850, PEQ: 600 }, category: 'PIZZAS', isPopular: true, image: "https://images.unsplash.com/photo-1513104890138-7c749659a591?auto=format&fit=crop&q=80&w=600" },
-  { id: '5', name: "CHOURIÇO", description: "Chouriço Queijo e molho tomate", prices: { FAMILIAR: 850, MEDIO: 800, PEQ: 550 }, category: 'PIZZAS', image: "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSxfWrWzOZhAIMz9Gb4x18ESYS-dzxmFf_U2w&s" },
-  { id: '6', name: "BACON", description: "Bacon, queijo, molho tomate", prices: { FAMILIAR: 850, MEDIO: 800, PEQ: 550 }, category: 'PIZZAS', isPopular: true, image: "https://images.unsplash.com/photo-1590947132387-155cc02f3212?auto=format&fit=crop&q=80&w=600" },
+  { id: '3', name: "FIAMBRE", description: "Fiambre, Queijo e molho tomate", prices: { FAMILIAR: 850, MEDIO: 800, PEQ: 600 }, category: 'PIZZAS', image: "/pizzas/fiambre.jpg" },
+  { id: '4', name: "FRANGO", description: "Frango, queijo, molho tomate", prices: { FAMILIAR: 850, MEDIO: 850, PEQ: 600 }, category: 'PIZZAS', isPopular: true, image: "/pizzas/frango.jpg" },
+  { id: '5', name: "CHOURIÇO", description: "Chouriço Queijo e molho tomate", prices: { FAMILIAR: 850, MEDIO: 800, PEQ: 550 }, category: 'PIZZAS', image: "/pizzas/chourico.jpg" },
+  { id: '6', name: "BACON", description: "Bacon, queijo, molho tomate", prices: { FAMILIAR: 850, MEDIO: 800, PEQ: 550 }, category: 'PIZZAS', isPopular: true, image: "/pizzas/bacon.jpg" },
   { id: '7', name: "PRESUNTO", description: "Presunto, queijo, molho tomate", prices: { FAMILIAR: 850, MEDIO: 800, PEQ: 550 }, category: 'PIZZAS', image: "https://images.unsplash.com/photo-1595854341625-f33ee10dbf94?auto=format&fit=crop&q=80&w=600" },
   { id: '9', name: "CARNE MOÍDA", description: "Carne moída, queijo e molho tomate", prices: { FAMILIAR: 900, MEDIO: 850, PEQ: 600 }, category: 'PIZZAS', image: "https://images.unsplash.com/photo-1593504049359-74330189a345?auto=format&fit=crop&q=80&w=600" },
   { id: '10', name: "ATUM", description: "Atum, cebola, queijo, molho tomate", prices: { FAMILIAR: 900, MEDIO: 850, PEQ: 650 }, category: 'PIZZAS', image: "https://images.unsplash.com/photo-1571407970349-bc81e7e96d47?auto=format&fit=crop&q=80&w=600" },
