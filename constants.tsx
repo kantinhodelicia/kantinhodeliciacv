@@ -33,16 +33,16 @@ export const PIZZAS: ExtendedProduct[] = [
     prices: { FAMILIAR: 900, MEDIO: 850, PEQ: 600 }, 
     category: 'PIZZAS', 
     isChefChoice: true,
-    image: "https://images.unsplash.com/photo-1593504049359-74330189a345?auto=format&fit=crop&q=80&w=600"
+    image: "/pizzas/linguica-queijo-terra.jpg"
   },
-  { 
-    id: '12', 
+  {
+    id: '12',
     name: "ESPECIAL DA CASA", 
     description: "Bacon, cogumelo, nata, queijo, molho tomate", 
     prices: { FAMILIAR: 900, MEDIO: 850, PEQ: 650 }, 
     category: 'PIZZAS', 
     isPopular: true,
-    image: "https://images.unsplash.com/photo-1534308983496-4fabb1a015ee?auto=format&fit=crop&q=80&w=600"
+    image: "/pizzas/especial-da-casa.jpg"
   },
   { 
     id: '15', 
@@ -51,21 +51,21 @@ export const PIZZAS: ExtendedProduct[] = [
     prices: { FAMILIAR: 1200, MEDIO: 1000 }, 
     category: 'PIZZAS', 
     isChefChoice: true,
-    image: "https://images.unsplash.com/photo-1565299624946-b28f40a0ae38?auto=format&fit=crop&q=80&w=600"
+    image: "/pizzas/marisco.jpg"
   },
-  { id: '16', name: "CAMARÃO", description: "Camarão, queijo, molho tomate", prices: { FAMILIAR: 1200, MEDIO: 1000 }, category: 'PIZZAS', isChefChoice: true, image: "https://images.unsplash.com/photo-1513104890138-7c749659a591?auto=format&fit=crop&q=80&w=600" },
-  { id: '17', name: "MADÁ", description: "Queijo, molho tomate, chouriço, bacon, camarão e ananás", prices: { FAMILIAR: 1500 }, category: 'PIZZAS', isPopular: true, image: "https://images.unsplash.com/photo-1590947132387-155cc02f3212?auto=format&fit=crop&q=80&w=600" },
-  { id: '18', name: "CALZONE", description: "Frango ou Chouriço/Presunto, Cogumelo, Atum e Cebola", prices: { FAMILIAR: 850 }, category: 'PIZZAS', image: "https://images.unsplash.com/photo-1513104890138-7c749659a591?auto=format&fit=crop&q=80&w=600" },
+  { id: '16', name: "CAMARÃO", description: "Camarão, queijo, molho tomate", prices: { FAMILIAR: 1200, MEDIO: 1000 }, category: 'PIZZAS', isChefChoice: true, image: "/pizzas/camarao.jpg" },
+  { id: '17', name: "MADÁ", description: "Queijo, molho tomate, chouriço, bacon, camarão e ananás", prices: { FAMILIAR: 1500 }, category: 'PIZZAS', isPopular: true, image: "/pizzas/mada.jpg" },
+  { id: '18', name: "CALZONE", description: "Frango ou Chouriço/Presunto, Cogumelo, Atum e Cebola", prices: { FAMILIAR: 850 }, category: 'PIZZAS', image: "/pizzas/calzone.jpg" },
   { id: '3', name: "FIAMBRE", description: "Fiambre, Queijo e molho tomate", prices: { FAMILIAR: 850, MEDIO: 800, PEQ: 600 }, category: 'PIZZAS', image: "/pizzas/fiambre.jpg" },
   { id: '4', name: "FRANGO", description: "Frango, queijo, molho tomate", prices: { FAMILIAR: 850, MEDIO: 850, PEQ: 600 }, category: 'PIZZAS', isPopular: true, image: "/pizzas/frango.jpg" },
   { id: '5', name: "CHOURIÇO", description: "Chouriço Queijo e molho tomate", prices: { FAMILIAR: 850, MEDIO: 800, PEQ: 550 }, category: 'PIZZAS', image: "/pizzas/chourico.jpg" },
   { id: '6', name: "BACON", description: "Bacon, queijo, molho tomate", prices: { FAMILIAR: 850, MEDIO: 800, PEQ: 550 }, category: 'PIZZAS', isPopular: true, image: "/pizzas/bacon.jpg" },
-  { id: '7', name: "PRESUNTO", description: "Presunto, queijo, molho tomate", prices: { FAMILIAR: 850, MEDIO: 800, PEQ: 550 }, category: 'PIZZAS', image: "https://images.unsplash.com/photo-1595854341625-f33ee10dbf94?auto=format&fit=crop&q=80&w=600" },
-  { id: '9', name: "CARNE MOÍDA", description: "Carne moída, queijo e molho tomate", prices: { FAMILIAR: 900, MEDIO: 850, PEQ: 600 }, category: 'PIZZAS', image: "https://images.unsplash.com/photo-1593504049359-74330189a345?auto=format&fit=crop&q=80&w=600" },
-  { id: '10', name: "ATUM", description: "Atum, cebola, queijo, molho tomate", prices: { FAMILIAR: 900, MEDIO: 850, PEQ: 650 }, category: 'PIZZAS', image: "https://images.unsplash.com/photo-1571407970349-bc81e7e96d47?auto=format&fit=crop&q=80&w=600" },
-  { id: '11', name: "VEGETARIANO", description: "Cebola, tomate, pimentão, cogumelo, queijo, molho tomate", prices: { FAMILIAR: 900, MEDIO: 850, PEQ: 600 }, category: 'PIZZAS', image: "https://images.unsplash.com/photo-1571091718767-18b5c1457add?auto=format&fit=crop&q=80&w=600" },
-  { id: '13', name: "QUATRO ESTAÇÕES", description: "Queijo, molho tomate, cogumelo, fiambre, chouriço e atum", prices: { FAMILIAR: 1000, MEDIO: 850 }, category: 'PIZZAS', image: "https://images.unsplash.com/photo-1513104890138-7c749659a591?auto=format&fit=crop&q=80&w=600" },
-  { id: '14', name: "TROPICAL", description: "Frutas da época, queijo, molho tomate", prices: { FAMILIAR: 900, MEDIO: 850, PEQ: 600 }, category: 'PIZZAS', image: "https://images.unsplash.com/photo-1565299624946-b28f40a0ae38?auto=format&fit=crop&q=80&w=600" }
+  { id: '7', name: "PRESUNTO", description: "Presunto, queijo, molho tomate", prices: { FAMILIAR: 850, MEDIO: 800, PEQ: 550 }, category: 'PIZZAS', image: "/pizzas/presunto.jpg" },
+  { id: '9', name: "CARNE MOÍDA", description: "Carne moída, queijo e molho tomate", prices: { FAMILIAR: 900, MEDIO: 850, PEQ: 600 }, category: 'PIZZAS', image: "/pizzas/carne-moida.jpg" },
+  { id: '10', name: "ATUM", description: "Atum, cebola, queijo, molho tomate", prices: { FAMILIAR: 900, MEDIO: 850, PEQ: 650 }, category: 'PIZZAS', image: "/pizzas/atum.jpg" },
+  { id: '11', name: "VEGETARIANO", description: "Cebola, tomate, pimentão, cogumelo, queijo, molho tomate", prices: { FAMILIAR: 900, MEDIO: 850, PEQ: 600 }, category: 'PIZZAS', image: "/pizzas/vegetariano.jpg" },
+  { id: '13', name: "QUATRO ESTAÇÕES", description: "Queijo, molho tomate, cogumelo, fiambre, chouriço e atum", prices: { FAMILIAR: 1000, MEDIO: 850 }, category: 'PIZZAS', image: "/pizzas/quatro-estacoes.jpg" },
+  { id: '14', name: "TROPICAL", description: "Frutas da época, queijo, molho tomate", prices: { FAMILIAR: 900, MEDIO: 850, PEQ: 600 }, category: 'PIZZAS', image: "/pizzas/tropical.jpg" }
 ];
 
 export const DRINKS: ExtendedProduct[] = [

@@ -16,27 +16,9 @@ export default defineConfig(() => {
         VitePWA({
           registerType: 'autoUpdate',
           devOptions: { enabled: false },
-          manifest: {
-            name: 'Kantinho Delícia Premium',
-            short_name: 'Kantinho PRO',
-            description: 'A melhor pizza artesanal de Praia, Cabo Verde.',
-            theme_color: '#dc2626',
-            background_color: '#020617',
-            display: 'standalone',
-            icons: [
-              {
-                src: 'pwa-192x192.svg',
-                sizes: '192x192',
-                type: 'image/svg+xml'
-              },
-              {
-                src: 'pwa-512x512.svg',
-                sizes: '512x512',
-                type: 'image/svg+xml',
-                purpose: 'any maskable'
-              }
-            ]
-          }
+          // Um só manifest: o manifest.json ligado no index.html (ícones PNG locais).
+          // O manifest do plugin gerava um segundo manifest.webmanifest com ícones SVG diferentes.
+          manifest: false
         })
       ],
       // Nenhuma chave de API é injetada no bundle do cliente. Chaves ficam em api/ (servidor).

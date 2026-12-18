@@ -48,6 +48,9 @@ function toAppUser(fbUser: FirebaseUser): User {
     return {
         name: fbUser.displayName || fbUser.email?.split('@')[0] || 'Cliente',
         phone: fbUser.phoneNumber || '',
+        email: fbUser.email || '',
+        photoURL: fbUser.photoURL || '',
+        memberSince: fbUser.metadata?.creationTime || '',
         level: 'BRONZE',
         points: 0,
         ordersCount: 0,

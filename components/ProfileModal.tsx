@@ -1,299 +1,323 @@
 
-import React, { useState, useEffect } from 'react';
-import { 
-  X, Award, History, Gift, ShieldCheck, ChevronRight, 
-  Star, Zap, Crown, Target, Medal, Heart, Coffee, UtensilsCrossed,
-  ShieldAlert, Receipt
+import React, { useState, useEffect, useRef, useMemo } from 'react';
+import {
+  X, ShieldAlert, LogOut, Receipt, ShoppingBag, Clock,
+  BadgeCheck, Sparkles, ChevronRight
 } from 'lucide-react';
-import { supabase } from '../lib/supabase';
-import { SaleRecord } from '../types';
+import { MyOrder } from '../types';
 
 interface Props {
   user: any;
   onClose: () => void;
   onOpenAdmin: () => void;
+  onLogout: () => void;
 }
 
-type TabType = 'RESUMO' | 'HISTORICO' | 'BENEFICIOS' | 'CONQUISTAS';
+type TabType = 'RESUMO' | 'PEDIDOS';
 
-const ProfileModal: React.FC<Props> = ({ user, onClose, onOpenAdmin }) => {
+const AVATAR_GRADIENTS = [
+  'from-red-500 to-orange-600',
+  'from-orange-500 to-amber-600',
+  'from-rose-500 to-red-700',
+  'from-amber-500 to-red-600',
+  'from-red-600 to-rose-700',
+  'from-orange-600 to-red-700',
+  'from-rose-600 to-pink-700',
+  'from-red-500 to-red-800',
+];
+
+function getInitials(name: string): string {
+  const parts = (name || '').trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'C';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+}
+
+function hashIndex(str: string, mod: number): number {
+  let h = 0;
+  for (let i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) >>> 0;
+  return h % mod;
+}
+
+const STATUS_STYLES: Record<string, string> = {
+  'RECEBIDO': 'text-slate-200 bg-slate-800 border-slate-700',
+  'PREPARO': 'text-amber-300 bg-amber-400/10 border-amber-500/30',
+  'PRONTO': 'text-orange-300 bg-orange-400/10 border-orange-500/30',
+  'ENTREGUE': 'text-sky-300 bg-sky-400/10 border-sky-500/30',
+  'CONCLUIDO': 'text-emerald-300 bg-emerald-400/10 border-emerald-500/30',
+  'CANCELADO': 'text-red-300 bg-red-400/10 border-red-500/30',
+};
+
+const STATUS_LABEL: Record<string, string> = {
+  'RECEBIDO': 'Recebido',
+  'PREPARO': 'Em preparo',
+  'PRONTO': 'Pronto',
+  'ENTREGUE': 'Entregue',
+  'CONCLUIDO': 'Concluído',
+  'CANCELADO': 'Cancelado',
+};
+
+const ProfileModal: React.FC<Props> = ({ user, onClose, onOpenAdmin, onLogout }) => {
   const [activeTab, setActiveTab] = useState<TabType>('RESUMO');
-  const [pastOrders, setPastOrders] = useState<SaleRecord[]>([]);
-  const [loadingOrders, setLoadingOrders] = useState(false);
+  const [closing, setClosing] = useState(false);
+  const [confirmLogout, setConfirmLogout] = useState(false);
+  const [imgError, setImgError] = useState(false);
+  const dialogRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    if (activeTab === 'HISTORICO') {
-      fetchOrders();
-    }
-  }, [activeTab]);
-
-  const fetchOrders = async () => {
-    setLoadingOrders(true);
+  const myOrders: MyOrder[] = useMemo(() => {
     try {
-      const { data, error } = await supabase
-        .from('orders')
-        .select('*')
-        .eq('customer_phone', user.phone)
-        .order('timestamp', { ascending: false })
-        .limit(10);
-      
-      if (data && !error) {
-        const formatted = data.map(d => ({
-          id: d.id,
-          customerName: d.customer_name,
-          customerPhone: d.customer_phone,
-          itemsDetail: d.items_detail,
-          total: d.total,
-          status: d.status,
-          paymentMethod: d.payment_method,
-          timestamp: d.timestamp,
-          zoneName: d.zone_name,
-          customerAddress: d.customer_address || '',
-          notes: d.notes || '',
-          isCaliente: d.is_caliente || false
-        }));
-        setPastOrders(formatted);
-      }
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setLoadingOrders(false);
+      const raw = localStorage.getItem('kd_my_orders');
+      const list = raw ? JSON.parse(raw) : [];
+      return Array.isArray(list) ? list : [];
+    } catch {
+      return [];
     }
-  };
-  
-  const pointsToNextLevel = 100 - (user.points % 100);
-  const progress = (user.points % 100);
+  }, []);
 
-  const getLevelStyles = () => {
-    switch (user.level) {
-      case 'DIAMANTE': return {
-        bg: 'from-indigo-600 via-purple-600 to-pink-600',
-        text: 'text-indigo-400',
-        shadow: 'shadow-indigo-500/20',
-        border: 'border-indigo-500/30',
-        icon: <Crown className="w-5 h-5 text-indigo-300" />
-      };
-      case 'OURO': return {
-        bg: 'from-yellow-400 via-orange-500 to-yellow-600',
-        text: 'text-yellow-500',
-        shadow: 'shadow-yellow-500/20',
-        border: 'border-yellow-500/30',
-        icon: <Star className="w-5 h-5 text-yellow-300" />
-      };
-      case 'PRATA': return {
-        bg: 'from-slate-300 via-slate-400 to-slate-500',
-        text: 'text-slate-400',
-        shadow: 'shadow-slate-500/20',
-        border: 'border-slate-500/30',
-        icon: <Medal className="w-5 h-5 text-slate-300" />
-      };
-      default: return {
-        bg: 'from-orange-500 via-red-600 to-red-700',
-        text: 'text-red-500',
-        shadow: 'shadow-red-500/20',
-        border: 'border-red-500/30',
-        icon: <Award className="w-5 h-5 text-red-300" />
-      };
-    }
+  const handleClose = () => {
+    setClosing(true);
+    setTimeout(onClose, 180);
   };
 
-  const styles = getLevelStyles();
+  // Fechar com Esc, bloquear scroll do fundo e devolver o foco ao sair.
+  useEffect(() => {
+    const prevFocus = document.activeElement as HTMLElement | null;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    dialogRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') handleClose(); };
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.body.style.overflow = prevOverflow;
+      prevFocus?.focus?.();
+    };
+  }, []);
 
-  const benefitsByLevel = {
-    BRONZE: ['10% de cashback em pontos', 'Acesso ao Arcade', 'Ofertas semanais'],
-    PRATA: ['15% de cashback em pontos', 'Entrega prioritária', 'Brinde no mês de aniversário'],
-    OURO: ['20% de cashback em pontos', 'Taxa de entrega grátis (até 5km)', 'Acesso a sabores exclusivos'],
-    DIAMANTE: ['25% de cashback em pontos', 'Atendimento VIP via WhatsApp', 'Pizza grátis a cada 10 pedidos', 'Convite para eventos de degustação']
-  };
+  const initials = getInitials(user.name);
+  const gradient = AVATAR_GRADIENTS[hashIndex(user.name || 'C', AVATAR_GRADIENTS.length)];
+  const hasPhoto = Boolean(user.photoURL) && !imgError;
 
-  const achievements = [
-    { icon: <Heart className="w-4 h-4" />, name: 'Fã de Carteirinha', desc: 'Fez mais de 5 pedidos', active: user.ordersCount >= 5 },
-    { icon: <Zap className="w-4 h-4" />, name: 'Veloz e Faminto', desc: 'Pediu em menos de 2 min', active: true },
-    { icon: <Coffee className="w-4 h-4" />, name: 'Madrugador', desc: 'Pedido após as 22h', active: user.ordersCount >= 2 },
-    { icon: <UtensilsCrossed className="w-4 h-4" />, name: 'Crítico Gourmet', desc: 'Personalizou 3 pizzas', active: false },
-  ];
+  const memberSince = useMemo(() => {
+    if (!user.memberSince) return '';
+    const d = new Date(user.memberSince);
+    if (isNaN(d.getTime())) return '';
+    return d.toLocaleDateString('pt-PT', { month: 'long', year: 'numeric' });
+  }, [user.memberSince]);
+
+  const totalOrders = myOrders.length;
+  const isNewClient = totalOrders === 0;
 
   return (
-    <div className="fixed inset-0 z-[120] flex items-center justify-center p-4">
-      <div className="absolute inset-0 bg-black/95 backdrop-blur-md" onClick={onClose}></div>
-      <div className="relative w-full max-w-md bg-slate-950 border border-slate-800 rounded-[48px] overflow-hidden shadow-2xl animate-in zoom-in duration-300">
-        
-        {/* Banner Superior Dinâmico */}
-        <div className={`h-40 bg-gradient-to-br ${styles.bg} relative overflow-hidden`}>
-          <div className="absolute inset-0 opacity-20 mix-blend-overlay">
-            <div className="absolute top-0 left-0 w-full h-full bg-[radial-gradient(circle_at_50%_50%,rgba(255,255,255,0.4),transparent_70%)] animate-pulse" />
-          </div>
-          
-          <button onClick={onClose} className="absolute top-6 right-6 p-2.5 bg-black/20 hover:bg-black/40 rounded-full text-white backdrop-blur-md transition-all z-20">
+    <div
+      className={`fixed inset-0 z-[120] flex items-end sm:items-center justify-center sm:p-4 ${closing ? 'motion-safe:animate-out motion-safe:fade-out motion-safe:duration-150' : 'motion-safe:animate-in motion-safe:fade-in motion-safe:duration-200'}`}
+    >
+      <div className="absolute inset-0 bg-black/80 backdrop-blur-sm" onClick={handleClose}></div>
+
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="profile-name"
+        tabIndex={-1}
+        className={`relative w-full sm:max-w-md bg-slate-950 border border-slate-800 rounded-t-3xl sm:rounded-3xl shadow-2xl outline-none flex flex-col max-h-[92dvh] sm:max-h-[88vh] overflow-hidden pb-safe ${closing ? 'motion-safe:animate-out motion-safe:slide-out-to-bottom-4 sm:motion-safe:zoom-out-95 motion-safe:duration-150' : 'motion-safe:animate-in motion-safe:slide-in-from-bottom-4 sm:motion-safe:zoom-in-95 motion-safe:duration-200'}`}
+      >
+        {/* Grabber (telemóvel) */}
+        <div className="sm:hidden pt-3 pb-1 flex justify-center shrink-0">
+          <div className="w-10 h-1.5 rounded-full bg-slate-700"></div>
+        </div>
+
+        {/* Cabeçalho fixo */}
+        <div className="shrink-0 px-5 pt-3 sm:pt-6 pb-4 border-b border-slate-800/80 relative">
+          <button
+            onClick={handleClose}
+            aria-label="Fechar"
+            className="absolute top-3 right-4 w-11 h-11 flex items-center justify-center rounded-full text-slate-400 hover:text-white hover:bg-white/5 transition-colors"
+          >
             <X className="w-5 h-5" />
           </button>
 
-          <div className="absolute -bottom-12 left-8 z-10">
-            <div className="w-24 h-24 rounded-[32px] bg-slate-950 border-4 border-slate-950 shadow-2xl flex items-center justify-center relative group">
-              <span className="text-4xl group-hover:scale-110 transition-transform duration-500">🍕</span>
-              <div className={`absolute -bottom-2 -right-2 p-1.5 rounded-xl bg-slate-900 border border-slate-800 ${styles.shadow}`}>
-                {styles.icon}
+          <div className="flex items-center gap-4 pr-10">
+            {/* Avatar */}
+            {hasPhoto ? (
+              <img
+                src={user.photoURL}
+                alt=""
+                referrerPolicy="no-referrer"
+                onError={() => setImgError(true)}
+                className="w-16 h-16 rounded-2xl object-cover ring-2 ring-slate-800 shrink-0"
+              />
+            ) : (
+              <div className={`w-16 h-16 rounded-2xl bg-gradient-to-br ${gradient} flex items-center justify-center ring-2 ring-slate-800 shrink-0`}>
+                <span className="text-xl font-crimson font-bold text-white">{initials}</span>
               </div>
+            )}
+
+            <div className="min-w-0">
+              <h2 id="profile-name" className="text-2xl font-crimson font-bold text-white leading-tight truncate">
+                {user.name}
+              </h2>
+              {user.email ? (
+                <p className="text-sm text-slate-400 truncate flex items-center gap-1.5 mt-0.5">
+                  <BadgeCheck className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                  <span className="truncate">{user.email}</span>
+                </p>
+              ) : user.phone ? (
+                <p className="text-sm text-slate-400 truncate mt-0.5">{user.phone}</p>
+              ) : null}
+              {memberSince && (
+                <p className="text-xs text-slate-500 mt-1 capitalize">Cliente desde {memberSince}</p>
+              )}
             </div>
           </div>
         </div>
 
-        <div className="pt-16 p-8">
-          <div className="mb-8 flex justify-between items-start">
-            <div>
-              <div className="flex items-center gap-3 mb-1">
-                <h2 className="text-3xl font-black text-white tracking-tighter">{user.name}</h2>
-                <span className={`px-2 py-0.5 rounded-lg text-[9px] font-black uppercase tracking-tighter border ${styles.border} ${styles.text} bg-white/5`}>
-                  MEMBRO {user.level}
-                </span>
+        {/* Separadores fixos */}
+        <div className="shrink-0 flex gap-1 p-2 border-b border-slate-800/80" role="tablist">
+          {(['RESUMO', 'PEDIDOS'] as TabType[]).map(tab => (
+            <button
+              key={tab}
+              role="tab"
+              aria-selected={activeTab === tab}
+              onClick={() => setActiveTab(tab)}
+              className={`flex-1 min-h-[44px] rounded-xl text-sm font-bold transition-colors ${
+                activeTab === tab ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              {tab === 'RESUMO' ? 'Resumo' : 'Pedidos'}
+            </button>
+          ))}
+        </div>
+
+        {/* Corpo com scroll */}
+        <div className="flex-1 overflow-y-auto p-5 min-h-0">
+          {activeTab === 'RESUMO' && (
+            <div className="space-y-4 motion-safe:animate-in motion-safe:fade-in motion-safe:duration-200">
+              {isNewClient ? (
+                <div className="bg-gradient-to-br from-red-600/15 to-orange-600/10 border border-red-500/20 rounded-2xl p-6 text-center">
+                  <div className="w-12 h-12 mx-auto mb-3 rounded-2xl bg-red-600/20 flex items-center justify-center">
+                    <Sparkles className="w-6 h-6 text-red-400" />
+                  </div>
+                  <p className="text-base font-bold text-white">Bem-vindo ao Kantinho Delícia!</p>
+                  <p className="text-sm text-slate-400 mt-1 mb-4">Ainda não fez nenhum pedido. Veja o menu e faça o primeiro.</p>
+                  <button
+                    onClick={handleClose}
+                    className="min-h-[44px] w-full flex items-center justify-center gap-2 bg-red-600 hover:bg-red-500 text-white font-bold rounded-xl transition-colors"
+                  >
+                    <ShoppingBag className="w-4 h-4" /> Fazer o 1.º pedido
+                  </button>
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="bg-slate-900/50 border border-slate-800 rounded-2xl p-4">
+                    <Receipt className="w-5 h-5 text-red-400 mb-2" />
+                    <p className="text-xs font-bold text-slate-400">Total de pedidos</p>
+                    <p className="text-2xl font-bold text-white">{totalOrders}</p>
+                  </div>
+                  <div className="bg-slate-900/50 border border-slate-800 rounded-2xl p-4">
+                    <Clock className="w-5 h-5 text-slate-300 mb-2" />
+                    <p className="text-xs font-bold text-slate-400">Cliente desde</p>
+                    <p className="text-sm font-bold text-white capitalize mt-1">{memberSince || '—'}</p>
+                  </div>
+                </div>
+              )}
+
+              {/* Programa de pontos — honesto: ainda não está configurado */}
+              <div className="bg-slate-900/40 border border-slate-800 rounded-2xl p-5">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold text-white">Programa de pontos</p>
+                    <p className="text-xs text-slate-400 mt-0.5">Em breve vai poder juntar pontos e trocar por vantagens.</p>
+                  </div>
+                  <span className="shrink-0 text-[11px] font-bold text-amber-300 bg-amber-400/10 border border-amber-500/30 px-2.5 py-1 rounded-lg">
+                    Em breve
+                  </span>
+                </div>
               </div>
-              <p className="text-slate-500 text-sm font-bold tracking-tight">{user.phone}</p>
+
+              {!isNewClient && (
+                <button
+                  onClick={() => setActiveTab('PEDIDOS')}
+                  className="w-full min-h-[44px] flex items-center justify-between px-4 bg-slate-900/40 border border-slate-800 rounded-2xl text-sm font-bold text-slate-200 hover:bg-slate-800/50 transition-colors"
+                >
+                  <span>Ver os meus pedidos</span>
+                  <ChevronRight className="w-4 h-4 text-slate-400" />
+                </button>
+              )}
             </div>
-            {/* Botão Admin (Simplesmente disponível para fins de demonstração) */}
-            {user.isAdmin && (
-              <button
-                onClick={onOpenAdmin}
-                className="p-3 bg-red-600/10 text-red-500 rounded-2xl hover:bg-red-600 hover:text-white transition-all border border-red-500/20 group"
-                title="Acesso Administrador"
-              >
-                <ShieldAlert className="w-5 h-5 group-hover:animate-bounce" />
-              </button>
-            )}
-          </div>
+          )}
 
-          {/* Navegação por Abas */}
-          <div className="flex bg-slate-900/50 p-1.5 rounded-[24px] border border-slate-800 mb-8 overflow-x-auto scrollbar-hide">
-            {(['RESUMO', 'HISTORICO', 'BENEFICIOS', 'CONQUISTAS'] as TabType[]).map(tab => (
-              <button
-                key={tab}
-                onClick={() => setActiveTab(tab)}
-                className={`flex-1 min-w-[70px] py-3 px-1 rounded-2xl text-[9px] font-black uppercase tracking-widest transition-all ${
-                  activeTab === tab ? 'bg-slate-800 text-white shadow-lg' : 'text-slate-500 hover:text-slate-300'
-                }`}
-              >
-                {tab === 'RESUMO' ? 'Resumo' : tab === 'HISTORICO' ? 'Pedidos' : tab === 'BENEFICIOS' ? 'Níveis' : 'Badges'}
-              </button>
-            ))}
-          </div>
-
-          <div className="min-h-[300px] animate-in fade-in duration-500">
-            {activeTab === 'RESUMO' && (
-              <div className="space-y-6">
-                {/* Card de Pontos */}
-                <div className="bg-slate-900/40 border border-slate-800 rounded-[32px] p-6 relative overflow-hidden">
-                  <div className="flex justify-between items-center mb-6">
-                    <div>
-                      <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest mb-1">Saldo Sabor Coins</p>
-                      <div className="flex items-baseline gap-1">
-                        <span className="text-4xl font-black text-white">{user.points}</span>
-                        <span className="text-xs font-black text-slate-500">PTS</span>
-                      </div>
-                    </div>
-                    <Gift className={`w-8 h-8 ${styles.text} opacity-50`} />
-                  </div>
-
-                  <div className="space-y-3">
-                    <div className="h-3 w-full bg-slate-800/50 rounded-full overflow-hidden p-0.5 border border-slate-700/50">
-                      <div 
-                        className={`h-full bg-gradient-to-r ${styles.bg} rounded-full transition-all duration-1000 shadow-[0_0_15px_rgba(239,68,68,0.3)]`}
-                        style={{ width: `${progress}%` }}
-                      />
-                    </div>
-                  </div>
+          {activeTab === 'PEDIDOS' && (
+            <div className="space-y-3 motion-safe:animate-in motion-safe:fade-in motion-safe:duration-200">
+              {myOrders.length === 0 ? (
+                <div className="text-center py-12 bg-slate-900/30 rounded-2xl border border-slate-800">
+                  <Receipt className="w-12 h-12 mx-auto mb-4 text-slate-600" />
+                  <p className="text-sm font-bold text-slate-200">Ainda sem pedidos</p>
+                  <p className="text-xs text-slate-400 mt-1 mb-4">Os pedidos feitos neste aparelho aparecem aqui.</p>
+                  <button
+                    onClick={handleClose}
+                    className="min-h-[44px] inline-flex items-center justify-center gap-2 px-5 bg-red-600 hover:bg-red-500 text-white font-bold rounded-xl transition-colors"
+                  >
+                    <ShoppingBag className="w-4 h-4" /> Ver menu
+                  </button>
                 </div>
-
-                <div className="grid grid-cols-2 gap-4">
-                  <div className="bg-slate-900/20 border border-slate-800/50 p-5 rounded-3xl group transition-colors">
-                    <History className="w-5 h-5 text-blue-500 mb-3" />
-                    <p className="text-[9px] font-black text-slate-500 uppercase tracking-widest">Total Pedidos</p>
-                    <p className="text-2xl font-black text-white">{user.ordersCount}</p>
-                  </div>
-                  <div className="bg-slate-900/20 border border-slate-800/50 p-5 rounded-3xl group transition-colors">
-                    <Zap className="w-5 h-5 text-purple-500 mb-3" />
-                    <p className="text-[9px] font-black text-slate-500 uppercase tracking-widest">Nível Atual</p>
-                    <p className="text-2xl font-black text-white capitalize">{user.level.toLowerCase()}</p>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {activeTab === 'HISTORICO' && (
-              <div className="space-y-4 max-h-[360px] overflow-y-auto pr-2 scrollbar-hide animate-in fade-in duration-300">
-                 {loadingOrders ? (
-                    <div className="flex justify-center py-12"><div className="w-8 h-8 rounded-full border-t-2 border-red-500 animate-spin"></div></div>
-                 ) : pastOrders.length === 0 ? (
-                    <div className="text-center py-12 opacity-50 bg-slate-900/20 rounded-[32px] border border-slate-800">
-                       <Receipt className="w-12 h-12 mx-auto mb-4 text-slate-600" />
-                       <p className="text-xs font-black text-slate-300 uppercase tracking-widest">Nenhum Pedido</p>
-                       <p className="text-[10px] text-slate-500 mt-1">Faça seu primeiro pedido agora!</p>
-                    </div>
-                 ) : pastOrders.map(order => {
-                    const statusColors: Record<string, string> = {
-                      'RECEBIDO': 'text-slate-300 bg-slate-800 border-slate-700',
-                      'PREPARO': 'text-yellow-400 bg-yellow-400/10 border-yellow-500/20',
-                      'PRONTO': 'text-orange-400 bg-orange-400/10 border-orange-500/20',
-                      'ENTREGUE': 'text-blue-400 bg-blue-400/10 border-blue-500/20',
-                      'CONCLUIDO': 'text-emerald-400 bg-emerald-400/10 border-emerald-500/20',
-                      'CANCELADO': 'text-red-400 bg-red-400/10 border-red-500/20'
-                    };
-                    return (
-                      <div key={order.id} className="bg-slate-900/40 border border-slate-800 rounded-[28px] p-6 hover:border-slate-700 transition-colors group relative overflow-hidden">
-                         <div className="flex justify-between items-start mb-4">
-                            <div>
-                               <p className="text-[10px] font-black tracking-widest text-slate-500 mb-1.5 flex items-center gap-2">
-                                  <History className="w-3 h-3" /> {new Date(order.timestamp).toLocaleDateString()}
-                               </p>
-                               <span className={`px-2.5 py-1 flex items-center gap-1.5 rounded-[10px] text-[9px] font-black uppercase tracking-widest w-fit border ${statusColors[order.status] || statusColors['RECEBIDO']}`}>
-                                 <div className="w-1.5 h-1.5 rounded-full bg-current opacity-70"></div> {order.status}
-                               </span>
-                            </div>
-                            <div className="text-right">
-                               <p className="text-xs md:text-sm font-black text-emerald-500 bg-emerald-500/10 px-3 py-1.5 rounded-xl border border-emerald-500/20">${order.total}</p>
-                            </div>
-                         </div>
-                         <p className="text-[11px] text-slate-300 font-medium leading-relaxed bg-slate-950/50 p-4 rounded-[20px] border border-slate-800/50">{order.itemsDetail}</p>
+              ) : (
+                <>
+                  {myOrders.map(order => (
+                    <div key={order.id} className="bg-slate-900/40 border border-slate-800 rounded-2xl p-4">
+                      <div className="flex justify-between items-start gap-3 mb-2">
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-slate-400 flex items-center gap-1.5">
+                            <Clock className="w-3 h-3" />
+                            {new Date(order.timestamp).toLocaleDateString('pt-PT')}
+                          </p>
+                          <span className={`inline-flex items-center gap-1.5 mt-2 px-2.5 py-1 rounded-lg text-[11px] font-bold border ${STATUS_STYLES[order.status] || STATUS_STYLES['RECEBIDO']}`}>
+                            <span className="w-1.5 h-1.5 rounded-full bg-current"></span>
+                            {STATUS_LABEL[order.status] || order.status}
+                          </span>
+                        </div>
+                        <p className="shrink-0 text-sm font-bold text-emerald-300 bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-1 rounded-lg">
+                          {order.total} CVE
+                        </p>
                       </div>
-                    );
-                 })}
-              </div>
-            )}
-
-            {activeTab === 'BENEFICIOS' && (
-              <div className="space-y-6">
-                <p className="text-[10px] font-black text-slate-500 uppercase tracking-[0.2em] ml-2">Vantagens do Nível {user.level}</p>
-                <div className="space-y-3">
-                  {benefitsByLevel[user.level as keyof typeof benefitsByLevel].map((benefit, i) => (
-                    <div key={i} className="flex items-center gap-4 p-4 bg-slate-900/30 border border-slate-800/50 rounded-2xl group hover:bg-slate-800/40 transition-all">
-                      <div className={`p-2 rounded-xl bg-white/5 border ${styles.border}`}>
-                        <ShieldCheck className={`w-4 h-4 ${styles.text}`} />
-                      </div>
-                      <span className="text-xs font-bold text-slate-200">{benefit}</span>
+                      <p className="text-xs text-slate-300 leading-relaxed bg-slate-950/50 p-3 rounded-xl border border-slate-800/60">
+                        {order.itemsDetail}
+                      </p>
+                      {order.zoneName && (
+                        <p className="text-[11px] text-slate-500 mt-2">{order.zoneName} · {order.paymentMethod || 'Dinheiro'}</p>
+                      )}
                     </div>
                   ))}
-                </div>
-              </div>
-            )}
+                  <p className="text-[11px] text-slate-500 text-center pt-1">
+                    Mostramos apenas os pedidos feitos neste aparelho.
+                  </p>
+                </>
+              )}
+            </div>
+          )}
+        </div>
 
-            {activeTab === 'CONQUISTAS' && (
-              <div className="grid grid-cols-2 gap-4">
-                {achievements.map((ach, i) => (
-                  <div key={i} className={`p-5 rounded-[32px] border transition-all duration-500 ${
-                    ach.active 
-                      ? 'bg-slate-900/60 border-slate-700 shadow-[0_0_20px_rgba(255,255,255,0.03)] hover:shadow-[0_0_30px_rgba(220,38,38,0.15)] hover:border-red-900/50' 
-                      : 'bg-slate-950 border-slate-900 opacity-40 grayscale'
-                  }`}>
-                    <div className={`w-10 h-10 rounded-2xl flex items-center justify-center mb-4 transition-all ${
-                      ach.active ? 'bg-red-600/20 text-red-500 shadow-[0_0_15px_rgba(220,38,38,0.3)] animate-[pulse_2s_ease-in-out_infinite]' : 'bg-slate-800 text-slate-600'
-                    }`}>
-                      {ach.icon}
-                    </div>
-                    <p className="text-[11px] font-black text-white mb-1 uppercase tracking-tighter leading-tight">{ach.name}</p>
-                    <p className="text-[9px] font-bold text-slate-500 leading-tight">{ach.desc}</p>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
+        {/* Rodapé de conta fixo */}
+        <div className="shrink-0 border-t border-slate-800/80 p-3 space-y-2">
+          {user.isAdmin && (
+            <button
+              onClick={() => { handleClose(); setTimeout(onOpenAdmin, 190); }}
+              className="w-full min-h-[44px] flex items-center justify-center gap-2 rounded-xl text-sm font-bold text-red-400 bg-red-600/10 hover:bg-red-600/20 border border-red-500/20 transition-colors"
+            >
+              <ShieldAlert className="w-4 h-4" /> Painel administrador
+            </button>
+          )}
+          <button
+            onClick={() => { if (confirmLogout) onLogout(); else setConfirmLogout(true); }}
+            onBlur={() => setConfirmLogout(false)}
+            className={`w-full min-h-[44px] flex items-center justify-center gap-2 rounded-xl text-sm font-bold transition-colors ${
+              confirmLogout
+                ? 'bg-red-600 text-white'
+                : 'text-slate-300 hover:text-red-400 hover:bg-red-500/10'
+            }`}
+          >
+            <LogOut className="w-4 h-4" /> {confirmLogout ? 'Confirmar saída?' : 'Sair'}
+          </button>
         </div>
       </div>
     </div>

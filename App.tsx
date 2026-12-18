@@ -8,6 +8,8 @@ import MenuList from './components/MenuList';
 import CartSheet from './components/CartSheet';
 import ZonePicker from './components/ZonePicker';
 import GameModal from './components/GameModal';
+import GamePodiumBanner from './components/GamePodiumBanner';
+import ChristmasEffects, { ChristmasGreeting } from './components/ChristmasEffects';
 import Onboarding from './components/Onboarding';
 import ProfileModal from './components/ProfileModal';
 import AdminPanel from './components/AdminPanel';
@@ -15,9 +17,9 @@ import AdminLogin from './components/AdminLogin';
 import LiveModal from './components/LiveModal';
 import AuthWrapper from './components/Auth/AuthWrapper';
 import OrderSuccessModal from './components/OrderSuccessModal';
-import ChatBot from './components/ChatBot';
-import { ShoppingBag, Gamepad2, Sparkles, Award, Lock, ShieldAlert, X, Tv, MapPin, Pizza, Coffee } from 'lucide-react';
+import { Download, ShoppingBag, Gamepad2, Sparkles, Award, Lock, ShieldAlert, X, Tv, MapPin, Pizza, Coffee } from 'lucide-react';
 import { supabase } from './lib/supabase';
+import { revalidateCart, computeTotals, resolveSize, isValidPrice, sizeLabel, DEFAULT_MIN_ORDER_CVE } from './utils/cart';
 
 const App: React.FC = () => {
   const { user: authUser, firebaseUser, loading: authLoading, signOut } = useAuth();
@@ -46,12 +48,11 @@ const App: React.FC = () => {
     return saved ? parseInt(saved) : 100;
   });
 
-  const [minOrder, setMinOrder] = useState<number>(() => {
-    const saved = localStorage.getItem('kd_min_order');
-    return saved ? parseInt(saved) : 500;
-  });
+  // Pedido mínimo e estado da loja vêm do servidor (restaurant_settings), não do localStorage.
+  const [minOrder, setMinOrder] = useState<number>(500);
+  const [acceptingOrders, setAcceptingOrders] = useState<boolean>(true);
 
-  const [products, setProducts] = useState<Product[]>(() => {
+  const [products, setProductsState] = useState<Product[]>(() => {
     const saved = localStorage.getItem('kd_products_data');
     const defaults = [
       ...DEFAULT_PIZZAS.map(p => ({ ...p, isActive: true, category: 'PIZZAS' })),
@@ -59,7 +60,13 @@ const App: React.FC = () => {
     ];
 
     if (saved) {
-      const savedProducts: Product[] = JSON.parse(saved);
+      let savedProducts: Product[] = [];
+      try {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) savedProducts = parsed;
+      } catch {
+        savedProducts = [];
+      }
       // Merge: Update existing products with new data from constants, but keep isActive state from saved
       // and add any brand new products.
       return defaults.map(d => {
@@ -67,11 +74,28 @@ const App: React.FC = () => {
         if (s) {
           return { ...d, isActive: s.isActive ?? true };
         }
-        return d;
+        // Pizza por omissão que não está na última lista guardada: provavelmente foi
+        // desativada/apagada no servidor. Fica escondida até o servidor confirmar (evita o "flash").
+        return d.category === 'PIZZAS' ? { ...d, isActive: false } : d;
       });
     }
     return defaults;
   });
+
+  // setProducts mantém productsRef sincronizado (usado na revalidação do carrinho).
+  const setProducts = useCallback((action: Product[] | ((prev: Product[]) => Product[])) => {
+    if (typeof action === 'function') {
+      setProductsState(prev => {
+        const next = (action as (prev: Product[]) => Product[])(prev);
+        productsRef.current = next;
+        return next;
+      });
+    } else {
+      productsRef.current = action;
+      setProductsState(action);
+    }
+  }, []);
+  useEffect(() => { productsRef.current = products; }, [products]);
 
   const [categories, setCategories] = useState<string[]>(() => {
     const saved = localStorage.getItem('kd_categories_data');
@@ -83,15 +107,29 @@ const App: React.FC = () => {
     return saved ? JSON.parse(saved) : DEFAULT_ZONES;
   });
 
-  const [sales, setSales] = useState<SaleRecord[]>(() => {
-    const saved = localStorage.getItem('kd_sales_history');
-    return saved ? JSON.parse(saved) : [];
-  });
+  // Pedidos carregados do servidor (só staff). Dados de clientes: NUNCA persistir em localStorage.
+  const [sales, setSales] = useState<SaleRecord[]>([]);
+  const [ordersError, setOrdersError] = useState<string | null>(null);
+  const [ordersExpired, setOrdersExpired] = useState(false);
+  const [ordersLoadedAt, setOrdersLoadedAt] = useState<number | null>(null);
+  const ordersInFlight = React.useRef(false);
+
+  // Remove resíduos de versões antigas que guardavam dados de clientes neste aparelho.
+  useEffect(() => { localStorage.removeItem('kd_sales_history'); }, []);
 
   const [cart, setCart] = useState<CartItem[]>(() => {
-    const saved = localStorage.getItem('kd_cart');
-    return saved ? JSON.parse(saved) : [];
+    try {
+      const saved = localStorage.getItem('kd_cart');
+      const parsed = saved ? JSON.parse(saved) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
   });
+  const cartRef = React.useRef<CartItem[]>(cart);
+  // Avisos da revalidação do carrinho (itens retirados / preços atualizados).
+  useEffect(() => { cartRef.current = cart; }, [cart]);
+  const [cartNotices, setCartNotices] = useState<string[]>([]);
 
   const [orderNotes, setOrderNotes] = useState<string>(() => {
     return localStorage.getItem('kd_notes') || '';
@@ -116,32 +154,141 @@ const App: React.FC = () => {
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [successOrder, setSuccessOrder] = useState<{ earnedPoints: number, totalPoints: number, newLevel: string, isLevelUp: boolean } | null>(null);
 
-  const loadOrders = useCallback(async () => {
-    const { data: ords } = await supabase.from('web_orders').select('*').order('timestamp', { ascending: false });
-    if (ords && ords.length > 0) {
-      const formattedOrders: SaleRecord[] = ords.map(o => ({
-        id: o.id,
-        timestamp: o.timestamp,
-        total: o.total,
-        itemsCount: o.items ? o.items.length : 0,
-        itemsDetail: o.items_detail,
-        items: o.items as CartItem[],
-        customerName: o.customer_name,
-        customerPhone: o.customer_phone,
-        zoneName: o.zone_name,
-        status: o.status as OrderStatus,
-        paymentMethod: o.payment_method as any,
-        notes: o.notes
-      }));
+  // Carrega pedidos do servidor (apenas staff vê linhas, por RLS). Devolve { ok, expired, error }.
+  // Em caso de erro/sessão expirada limpa a lista (não mantém dados antigos como se fossem do servidor).
+  // Lista vazia do servidor é um resultado válido. Pagina em blocos de 1000 (máx. 10 000 pedidos).
+  const loadOrders = useCallback(async (): Promise<{ ok: boolean; expired: boolean; error?: string }> => {
+    if (ordersInFlight.current) return { ok: true, expired: false };
+    ordersInFlight.current = true;
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      if (!sessionData?.session) {
+        setSales([]);
+        setOrdersExpired(true);
+        setOrdersError('Sessão expirada. Entre novamente no painel.');
+        return { ok: false, expired: true, error: 'Sessão expirada' };
+      }
+
+      const PAGE = 1000;
+      const MAX_PAGES = 10;
+      let rows: any[] = [];
+      for (let page = 0; page < MAX_PAGES; page++) {
+        const { data, error } = await supabase
+          .from('web_orders')
+          .select('*')
+          .order('created_at', { ascending: false })
+          .range(page * PAGE, page * PAGE + PAGE - 1);
+        if (error) {
+          const expired = error.code === 'PGRST301' || /jwt|expired|permission|not authorized/i.test(error.message || '');
+          setSales([]);
+          setOrdersExpired(expired);
+          setOrdersError(expired ? 'Sessão expirada. Entre novamente no painel.' : `Não foi possível carregar os pedidos: ${error.message}`);
+          return { ok: false, expired, error: error.message };
+        }
+        rows = rows.concat(data || []);
+        if (!data || data.length < PAGE) break;
+      }
+
+      const formattedOrders: SaleRecord[] = rows.map(o => {
+        const serverTs = o.created_at ? Date.parse(o.created_at) : NaN;
+        return {
+          id: o.id,
+          // Preferir o relógio do servidor (created_at) ao do cliente.
+          timestamp: Number.isFinite(serverTs) ? serverTs : o.timestamp,
+          total: o.total,
+          itemsCount: o.items ? o.items.length : 0,
+          itemsDetail: o.items_detail,
+          items: o.items as CartItem[],
+          customerName: o.customer_name,
+          customerPhone: o.customer_phone,
+          zoneName: o.zone_name,
+          status: o.status as OrderStatus,
+          paymentMethod: o.payment_method as any,
+          notes: o.notes
+        };
+      });
       setSales(formattedOrders);
+      setOrdersError(null);
+      setOrdersExpired(false);
+      setOrdersLoadedAt(Date.now());
+      return { ok: true, expired: false };
+    } catch (e: any) {
+      setSales([]);
+      setOrdersError(`Não foi possível carregar os pedidos: ${e?.message || 'erro de rede'}`);
+      return { ok: false, expired: false, error: e?.message };
+    } finally {
+      ordersInFlight.current = false;
+    }
+  }, []);
+
+  // Produtos: após login staff o RLS devolve também os inativos (para o admin poder reativar).
+  const productsRef = React.useRef<Product[]>(products);
+  // Só revalidar o carrinho depois de o servidor confirmar a lista de produtos.
+  const [productsSynced, setProductsSynced] = useState(false);
+  // Devolve a lista nova de produtos (ou null se falhou), para revalidar o carrinho antes de enviar.
+  const loadProducts = useCallback(async (): Promise<Product[] | null> => {
+    const { data: prods, error } = await supabase
+      .from('products')
+      .select('id,name,description,image_url,is_active,sort_order,product_sizes(size_code,price_cve,is_available)')
+      .order('sort_order');
+    if (error || !prods || prods.length === 0) return null;
+    const sizeKey: Record<string, string> = { pequeno: 'PEQ', medio: 'MEDIO', familiar: 'FAMILIAR' };
+    const prev = productsRef.current;
+    let next: Product[] = [];
+    {
+      const fromDb = prods.map((p: any) => {
+        const prices: Record<string, number> = {};
+        (p.product_sizes || []).forEach((sz: any) => {
+          if (sz.is_available && sz.price_cve != null && sizeKey[sz.size_code]) prices[sizeKey[sz.size_code]] = sz.price_cve;
+        });
+        const local = prev.find(x => x.id === String(p.id));
+        return {
+          ...(local || { category: 'PIZZAS' }),
+          id: String(p.id),
+          name: String(p.name).toUpperCase(),
+          description: p.description || local?.description || '',
+          // Se a base tem tamanhos mas nenhum disponível/com preço, o produto fica sem preços (indisponível).
+          prices: Object.keys(prices).length > 0 ? prices : ((p.product_sizes || []).length > 0 ? {} : (local?.prices || {})),
+          image: p.image_url || local?.image,
+          isActive: p.is_active
+        } as Product;
+      });
+      next = [...fromDb, ...prev.filter(x => x.category !== 'PIZZAS')];
+    }
+    setProducts(next);
+    productsRef.current = next;
+    setProductsSynced(true);
+    return next;
+  }, []);
+
+  // Lê pedido mínimo e estado da loja; repete a cada 60 s com a página visível e ao voltar à aba.
+  const loadStoreSettings = useCallback(async () => {
+    try {
+      const { data: settings } = await supabase.from('restaurant_settings').select('*').maybeSingle();
+      if (!settings) return;
+      if ((settings as any).box_fee_cve != null) setBoxPrice((settings as any).box_fee_cve);
+      const serverMin = (settings as any).min_order_cve;
+      if (typeof serverMin === 'number' && serverMin >= 0) setMinOrder(serverMin);
+      if (typeof (settings as any).accepting_orders === 'boolean') setAcceptingOrders((settings as any).accepting_orders);
+    } catch (err) {
+      console.error('Erro ao ler definições da loja', err);
     }
   }, []);
 
   useEffect(() => {
+    const tick = () => { if (document.visibilityState === 'visible') loadStoreSettings(); };
+    const id = window.setInterval(tick, 60000);
+    document.addEventListener('visibilitychange', tick);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', tick);
+    };
+  }, [loadStoreSettings]);
+
+  useEffect(() => {
     async function fetchSupabaseData() {
       try {
-        const { data: settings } = await supabase.from('restaurant_settings').select('box_fee_cve').maybeSingle();
-        if (settings?.box_fee_cve != null) setBoxPrice(settings.box_fee_cve);
+        await loadStoreSettings();
 
         const { data: zoneRows } = await supabase
           .from('delivery_zones')
@@ -152,39 +299,28 @@ const App: React.FC = () => {
           setZones(zoneRows.map(z => ({ id: String(z.id), name: z.name, price: z.fee_cve as number, time: z.conditions || '' })));
         }
 
-        const { data: prods } = await supabase
-          .from('products')
-          .select('id,name,description,is_active,sort_order,product_sizes(size_code,price_cve,is_available)')
-          .order('sort_order');
-        if (prods && prods.length > 0) {
-          const sizeKey: Record<string, string> = { pequeno: 'PEQ', medio: 'MEDIO', familiar: 'FAMILIAR' };
-          setProducts(prev => {
-            const fromDb = prods.map((p: any) => {
-              const prices: Record<string, number> = {};
-              (p.product_sizes || []).forEach((sz: any) => {
-                if (sz.is_available && sz.price_cve != null && sizeKey[sz.size_code]) prices[sizeKey[sz.size_code]] = sz.price_cve;
-              });
-              const local = prev.find(x => x.id === String(p.id));
-              return {
-                ...(local || { category: 'PIZZAS' }),
-                id: String(p.id),
-                name: String(p.name).toUpperCase(),
-                description: p.description || local?.description || '',
-                prices: Object.keys(prices).length > 0 ? prices : (local?.prices || {}),
-                isActive: p.is_active
-              } as Product;
-            });
-            return [...fromDb, ...prev.filter(x => x.category !== 'PIZZAS')];
-          });
-        }
-
-        await loadOrders();
+        await loadProducts();
       } catch (err) {
         console.error("Error fetching from Supabase:", err);
       }
     }
     fetchSupabaseData();
   }, []);
+
+  // Se a sessão staff do Supabase já existir (ou for restaurada) ao abrir a página,
+  // volta a ler os produtos com essa sessão para o admin ver também os inativos.
+  useEffect(() => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      if (session && (event === 'INITIAL_SESSION' || event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED')) {
+        setTimeout(() => {
+          supabase.rpc('current_access').then(({ data: access }) => {
+            if (access?.is_staff) loadProducts().catch(err => console.error('Erro ao recarregar produtos', err));
+          });
+        }, 0);
+      }
+    });
+    return () => subscription.unsubscribe();
+  }, [loadProducts]);
 
   useEffect(() => {
     const handleBeforeInstallPrompt = (e: Event) => {
@@ -238,8 +374,8 @@ const App: React.FC = () => {
 
   useEffect(() => {
     localStorage.setItem('kd_box_price', boxPrice.toString());
-    localStorage.setItem('kd_min_order', minOrder.toString());
-  }, [boxPrice, minOrder]);
+    localStorage.removeItem('kd_min_order');
+  }, [boxPrice]);
 
   useEffect(() => {
     localStorage.setItem('kd_products_data', JSON.stringify(products));
@@ -254,16 +390,29 @@ const App: React.FC = () => {
   }, [zones]);
 
   useEffect(() => {
-    localStorage.setItem('kd_sales_history', JSON.stringify(sales));
-  }, [sales]);
-
-  useEffect(() => {
     localStorage.setItem('kd_cart', JSON.stringify(cart));
   }, [cart]);
 
   useEffect(() => {
     localStorage.setItem('kd_notes', orderNotes);
   }, [orderNotes]);
+
+  // Revalida o carrinho sempre que a lista de produtos muda (carregamento do servidor, edição no admin).
+  useEffect(() => {
+    if (!productsSynced || products.length === 0) return;
+    // Sem efeitos secundários dentro do updater (o StrictMode executa-o duas vezes).
+    const res = revalidateCart(cartRef.current, products);
+    if (!res.changed) return;
+    cartRef.current = res.cart;
+    setCart(res.cart);
+    if (res.messages.length > 0) {
+      setCartNotices(n => {
+        const merged = [...n];
+        res.messages.forEach(m => { if (!merged.includes(m)) merged.push(m); });
+        return merged;
+      });
+    }
+  }, [products, productsSynced]);
 
   const showToast = useCallback((message: string, type: 'success' | 'info' | 'error' = 'info') => {
     setToast({ message, type });
@@ -280,6 +429,8 @@ const App: React.FC = () => {
     const { data: access } = await supabase.rpc('current_access');
     if (access?.is_staff) {
       await loadOrders();
+      // Agora com sessão staff: recarrega produtos incluindo inativos para o admin poder reativar.
+      loadProducts().catch(err => console.error('Erro ao recarregar produtos', err));
       setIsProfileOpen(false);
       setIsAdminOpen(true);
     } else if (access?.user_id) {
@@ -287,7 +438,28 @@ const App: React.FC = () => {
     } else {
       setIsAdminLoginOpen(true);
     }
-  }, [authUser?.isAdmin, loadOrders, showToast]);
+  }, [authUser?.isAdmin, loadOrders, loadProducts, showToast]);
+
+  // Polling de pedidos a cada 15 s enquanto o painel admin está aberto (para ao fechar) + refresh ao voltar ao separador.
+  useEffect(() => {
+    if (!isAdminOpen) return;
+    const id = window.setInterval(() => { loadOrders(); }, 15000);
+    const onVisible = () => { if (document.visibilityState === 'visible') loadOrders(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [isAdminOpen, loadOrders]);
+
+  // Ao fechar o painel, limpa dados de clientes da memória.
+  const handleCloseAdmin = useCallback(() => {
+    setIsAdminOpen(false);
+    setSales([]);
+    setOrdersError(null);
+    setOrdersExpired(false);
+    setOrdersLoadedAt(null);
+  }, []);
 
 
   // Alternativa ao código: se o email trouxer um link, o login completa-se ao voltar ao site.
@@ -311,6 +483,10 @@ const App: React.FC = () => {
     }
 
     const price = product.prices[size];
+    if (!isValidPrice(price)) {
+      showToast('Este produto não está disponível neste tamanho', 'error');
+      return;
+    }
     const uniqueId = `${product.id}-${size}-${Date.now()}`;
     const newItem: CartItem = {
       id: product.id,
@@ -327,32 +503,84 @@ const App: React.FC = () => {
     showToast(`${product.name} no carrinho!`, 'success');
   }, [showToast]);
 
-  const finalizeOrder = useCallback(async (orderTotal: number, paymentMethod: 'DINHEIRO' | 'CARTAO' | 'USDT' = 'DINHEIRO', guestData?: { name: string, phone: string }) => {
-    if (!user && !guestData) return;
+  /**
+   * Antes de enviar: relê produtos e definições do servidor, revalida o carrinho
+   * (itens indisponíveis saem, preços mudados são atualizados), recalcula o total
+   * (subtotal + caixas + entrega) e verifica loja fechada e pedido mínimo.
+   * Devolve ok=false quando o pedido NÃO deve ser enviado (o cliente vê o motivo e confirma de novo).
+   */
+  const prepareCheckout = useCallback(async (): Promise<{ ok: boolean; total: number; messages: string[] }> => {
+    let latestProducts = productsRef.current;
+    let freshSettings: any = null;
+    try {
+      const fresh = await loadProducts();
+      if (fresh && fresh.length > 0) latestProducts = fresh;
+    } catch (e) {
+      console.warn('Não foi possível atualizar o cardápio antes de enviar', e);
+    }
+    try {
+      const { data } = await supabase.from('restaurant_settings').select('*').maybeSingle();
+      if (data) {
+        freshSettings = data;
+        if ((data as any).box_fee_cve != null) setBoxPrice((data as any).box_fee_cve);
+        const serverMin = (data as any).min_order_cve;
+        if (typeof serverMin === 'number' && serverMin >= 0) setMinOrder(serverMin);
+        if (typeof (data as any).accepting_orders === 'boolean') setAcceptingOrders((data as any).accepting_orders);
+      }
+    } catch (e) {
+      console.warn('Não foi possível atualizar as definições da loja antes de enviar', e);
+    }
 
-    const finalName = user?.name || guestData?.name || 'Cliente';
-    const finalPhone = user?.phone || guestData?.phone || '';
+    const fee = freshSettings?.box_fee_cve != null ? Number(freshSettings.box_fee_cve) : boxPrice;
+    const min = typeof freshSettings?.min_order_cve === 'number' ? freshSettings.min_order_cve : minOrder;
+    const accepting = typeof freshSettings?.accepting_orders === 'boolean' ? freshSettings.accepting_orders : acceptingOrders;
+
+    const res = revalidateCart(cart, latestProducts);
+    const totals = computeTotals(res.cart, fee, selectedZone);
+
+    if (res.changed) {
+      setCart(res.cart);
+      const msgs = res.messages.length > 0 ? res.messages : ['O carrinho foi atualizado com o cardápio atual.'];
+      setCartNotices(msgs);
+      return { ok: false, total: totals.total, messages: msgs };
+    }
+
+    if (!accepting) {
+      const msgs = ['De momento não estamos a receber pedidos. O carrinho foi mantido.'];
+      setCartNotices(msgs);
+      return { ok: false, total: totals.total, messages: msgs };
+    }
+
+    if (res.cart.length === 0) {
+      const msgs = ['O carrinho está vazio.'];
+      setCartNotices(msgs);
+      return { ok: false, total: 0, messages: msgs };
+    }
+
+    if (totals.total < min) {
+      const msgs = [`Pedido mínimo: ${min}$. Faltam ${min - totals.total}$ para completar (o total inclui caixas e entrega).`];
+      setCartNotices(msgs);
+      return { ok: false, total: totals.total, messages: msgs };
+    }
+
+    return { ok: true, total: totals.total, messages: [] };
+  }, [cart, boxPrice, minOrder, acceptingOrders, selectedZone, loadProducts]);
+
+  const finalizeOrder = useCallback(async (orderTotal: number, paymentMethod: 'DINHEIRO' | 'CARTAO' | 'USDT' | 'VINTI4' = 'DINHEIRO', guestData?: { name: string, phone: string }) => {
+    if (!user && !guestData) return;
+    // Última verificação no momento de gravar (a loja pode ter sido fechada entretanto).
+    if (!acceptingOrders) {
+      showToast('De momento não estamos a receber pedidos. O carrinho foi mantido.', 'error');
+      return;
+    }
+
+    // O carrinho envia o nome e o WhatsApp confirmados pelo cliente (a conta Google não tem telefone).
+    const finalName = (guestData?.name || '').trim() || user?.name || 'Cliente';
+    const finalPhone = (guestData?.phone || user?.phone || '').trim() || 'Sem telefone';
 
     const itemsDetail = cart.map(i => `${i.quantity}x ${i.name}`).join(', ');
-    const newId = `sale-${Date.now()}`;
+    const newId = crypto.randomUUID();
     const timestamp = Date.now();
-
-    const newSale: SaleRecord = {
-      id: newId,
-      timestamp,
-      total: orderTotal,
-      itemsCount: cart.length,
-      itemsDetail: itemsDetail,
-      items: [...cart],
-      customerName: finalName,
-      customerPhone: finalPhone,
-      zoneName: selectedZone?.name || 'Retirada',
-      status: 'RECEBIDO',
-      paymentMethod: paymentMethod,
-      notes: orderNotes
-    };
-
-    setSales(prev => [newSale, ...prev]);
 
     try {
       const { error: orderError } = await supabase.from('web_orders').insert([{
@@ -370,9 +598,41 @@ const App: React.FC = () => {
          notes: orderNotes,
          timestamp
       }]);
-      if (orderError) console.error("Erro ao salvar pedido no Supabase", orderError);
+      if (orderError) {
+        if (/LOJA_FECHADA/i.test(orderError.message || '')) {
+          setAcceptingOrders(false);
+          showToast('De momento não estamos a receber pedidos. O carrinho foi mantido.', 'error');
+          return;
+        }
+        console.error('Erro ao salvar pedido no Supabase', orderError);
+        showToast('O pedido NÃO chegou ao servidor. O carrinho foi mantido, tente novamente.', 'error');
+        return;
+      }
     } catch (e) {
-      console.error("Erro ao salvar pedido no Supabase", e);
+      console.error('Erro ao salvar pedido no Supabase', e);
+      showToast('Sem ligação ao servidor. O carrinho foi mantido, tente novamente.', 'error');
+      return;
+    }
+
+    // Só chega aqui se o servidor aceitou o pedido.
+    // Guarda uma cópia leve no próprio aparelho, para o cliente ver os seus pedidos no perfil
+    // (o servidor só deixa a equipa ler a tabela web_orders).
+    try {
+      const myOrder = {
+        id: newId,
+        timestamp,
+        total: Math.round(orderTotal),
+        itemsDetail,
+        status: 'RECEBIDO' as const,
+        paymentMethod,
+        zoneName: selectedZone?.name || 'Retirada',
+      };
+      const raw = localStorage.getItem('kd_my_orders');
+      const prev = raw ? JSON.parse(raw) : [];
+      const list = Array.isArray(prev) ? prev : [];
+      localStorage.setItem('kd_my_orders', JSON.stringify([myOrder, ...list].slice(0, 50)));
+    } catch (e) {
+      console.warn('Não foi possível guardar o pedido localmente', e);
     }
 
     setCart([]);
@@ -380,7 +640,18 @@ const App: React.FC = () => {
     localStorage.removeItem('kd_notes');
     setIsCartOpen(false);
     showToast('Pedido enviado com sucesso!', 'success');
-  }, [user, firebaseUser, cart, selectedZone, orderNotes, showToast]);
+    // Ecrã de confirmação (só aparece depois de o servidor aceitar o pedido).
+    setSuccessOrder({ earnedPoints: 0, totalPoints: user?.points || 0, newLevel: user?.level || 'BRONZE', isLevelUp: false });
+  }, [user, firebaseUser, cart, selectedZone, orderNotes, showToast, acceptingOrders]);
+
+  const handleLogout = useCallback(() => {
+    setUser(null);
+    localStorage.removeItem('kd_user');
+    setSales([]);
+    setIsAdminOpen(false);
+    setIsProfileOpen(false);
+    signOut();
+  }, [signOut]);
 
   const halfPrice = useMemo(() => {
     const priceLeft = halfSelection.left?.prices[selectedSize] || 0;
@@ -391,6 +662,19 @@ const App: React.FC = () => {
   const addHalfAndHalf = useCallback(() => {
     if (!halfSelection.left || !halfSelection.right) {
       showToast('Selecione os dois lados primeiro', 'error');
+      return;
+    }
+
+    if (halfSelection.left.isActive === false || halfSelection.right.isActive === false) {
+      showToast('Um dos sabores escolhidos está indisponível', 'error');
+      return;
+    }
+    if (!isValidPrice(halfSelection.left.prices[selectedSize]) || !isValidPrice(halfSelection.right.prices[selectedSize])) {
+      showToast(`Um dos sabores não está disponível no tamanho ` + sizeLabel(selectedSize), 'error');
+      return;
+    }
+    if (!isValidPrice(halfPrice)) {
+      showToast('Não foi possível calcular o preço desta combinação', 'error');
       return;
     }
 
@@ -428,8 +712,19 @@ const App: React.FC = () => {
     showToast('Item removido', 'info');
   };
 
-  const handleUpdateSales = (updatedSales: SaleRecord[]) => {
-    setSales(updatedSales);
+  // Aceita lista ou updater funcional (evita stale closure em atualizações concorrentes).
+  const handleUpdateSales = (updated: SaleRecord[] | ((prev: SaleRecord[]) => SaleRecord[])) => {
+    setSales(updated);
+  };
+
+  // Props opcionais extra para o AdminPanel (spread para não falhar enquanto o AdminPanel não as declarar).
+  const adminExtraProps = {
+    ordersError,
+    ordersExpired,
+    ordersLoadedAt,
+    onRefreshOrders: loadOrders,
+    acceptingOrders,
+    onUpdateAcceptingOrders: setAcceptingOrders,
   };
 
   const currentCategoryProducts = useMemo(() => {
@@ -457,11 +752,12 @@ const App: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-slate-950 pb-28">
+      <ChristmasEffects paused={isGameOpen || isAdminOpen || isAdminLoginOpen} />
       <Header
         user={user}
         cartCount={cart.length}
         onLogin={() => setIsAuthModalOpen(true)}
-        onLogout={() => { setUser(null); localStorage.removeItem('kd_user'); signOut(); }}
+        onLogout={handleLogout}
         onOpenProfile={() => setIsProfileOpen(true)}
         onOpenAdmin={handleAdminAccess}
         backgroundUrl={headerBg}
@@ -469,6 +765,14 @@ const App: React.FC = () => {
         onOpenLive={() => setIsLiveOpen(true)}
         onOpenCart={() => setIsCartOpen(true)}
       />
+
+      <ChristmasGreeting />
+
+      {!acceptingOrders && (
+        <div role="status" className="bg-amber-500 text-black text-center text-xs font-black uppercase tracking-widest px-4 py-3">
+          De momento não estamos a receber pedidos
+        </div>
+      )}
 
       <main className="max-w-4xl mx-auto px-4 mt-10">
 
@@ -608,6 +912,8 @@ const App: React.FC = () => {
           cart={cart}
           products={products}
           zone={selectedZone}
+          zones={zones}
+          onSelectZone={setSelectedZone}
           notes={orderNotes}
           onNotesChange={setOrderNotes}
           onClose={() => setIsCartOpen(false)}
@@ -619,7 +925,11 @@ const App: React.FC = () => {
           onOrderComplete={finalizeOrder}
           boxPrice={boxPrice}
           minOrder={minOrder}
+          acceptingOrders={acceptingOrders}
           onAddProduct={addToCart}
+          notices={cartNotices}
+          onDismissNotices={() => setCartNotices([])}
+          onBeforeSend={prepareCheckout}
         />
       )}
 
@@ -649,7 +959,7 @@ const App: React.FC = () => {
           </div>
         </div>
       )}
-      {isProfileOpen && user && <ProfileModal user={user} onClose={() => setIsProfileOpen(false)} onOpenAdmin={handleAdminAccess} />}
+      {isProfileOpen && user && <ProfileModal user={user} onClose={() => setIsProfileOpen(false)} onOpenAdmin={handleAdminAccess} onLogout={handleLogout} />}
       {isAdminLoginOpen && <AdminLogin onClose={() => setIsAdminLoginOpen(false)} onSuccess={() => { setIsAdminLoginOpen(false); handleAdminAccess(); }} />}
       {isAdminOpen && (
         <AdminPanel
@@ -671,7 +981,8 @@ const App: React.FC = () => {
           onUpdateScheduledStartTime={setScheduledStartTime}
           onUpdateBoxPrice={setBoxPrice}
           onUpdateMinOrder={setMinOrder}
-          onClose={() => setIsAdminOpen(false)}
+          onClose={handleCloseAdmin}
+          {...adminExtraProps}
         />
       )}
 
@@ -683,25 +994,27 @@ const App: React.FC = () => {
       )}
 
       {showInstallPrompt && (
-        <div className="fixed bottom-[110px] left-4 right-4 md:left-auto md:right-8 md:w-80 bg-slate-900 border border-slate-700/50 p-4 rounded-3xl shadow-[0_0_40px_rgba(0,0,0,0.5)] z-[45] flex items-center gap-4 animate-in slide-in-from-bottom-10 fade-in duration-500">
-          <div className="bg-red-600/10 p-3 rounded-2xl border border-red-500/20">
-             <span className="text-2xl pt-1 block">🍕</span>
-          </div>
-          <div className="flex-1">
-             <p className="text-xs font-black text-white uppercase tracking-widest leading-tight">Instale nosso App!</p>
-             <p className="text-[10px] text-slate-400 font-medium mt-0.5">Acesso rápido direto na sua tela.</p>
-          </div>
-          <div className="flex flex-col gap-2">
-             <button onClick={handleInstallClick} className="px-4 py-2.5 bg-red-600 hover:bg-red-500 text-white rounded-xl text-[9px] font-black uppercase tracking-widest shadow-lg shadow-red-900/30 transition-all active:scale-95">
-               Instalar
-             </button>
-             <button onClick={() => setShowInstallPrompt(false)} className="text-slate-500 hover:text-slate-300 text-[9px] font-bold uppercase tracking-widest text-center transition-colors">
-               Agora não
-             </button>
-          </div>
+        <div className="fixed bottom-[164px] right-3 md:right-6 z-[45] flex items-center h-10 pl-1 pr-0.5 rounded-full bg-slate-900/95 backdrop-blur-md border border-red-500/30 shadow-lg shadow-black/40 animate-in slide-in-from-bottom-4 fade-in duration-300">
+          <button
+            type="button"
+            onClick={handleInstallClick}
+            aria-label="Instalar o nosso aplicativo"
+            className="h-10 min-w-[44px] flex items-center gap-1.5 pl-2.5 pr-2 rounded-full text-[12px] font-bold text-white active:scale-95 transition-transform"
+          >
+            <Download className="w-4 h-4 text-red-500" aria-hidden="true" />
+            <span>Instalar app</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowInstallPrompt(false)}
+            aria-label="Agora não"
+            className="w-8 h-10 flex items-center justify-center rounded-full text-slate-400 hover:text-white transition-colors"
+          >
+            <X className="w-3.5 h-3.5" aria-hidden="true" />
+          </button>
         </div>
       )}
-      <ChatBot />
+      {!isGameOpen && <GamePodiumBanner onOpenGame={() => setIsGameOpen(true)} />}
     </div>
   );
 };

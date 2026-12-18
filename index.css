@@ -69,6 +69,34 @@ body {
     animation: flyToCart 0.9s cubic-bezier(0.175, 0.885, 0.32, 1) forwards;
 }
 
+/* Área segura (iPhone home indicator) usada pela barra inferior do painel */
+.pb-safe {
+    padding-bottom: env(safe-area-inset-bottom);
+}
+
+/* Foco visível para navegação por teclado */
+:focus-visible {
+    outline: 2px solid #f87171;
+    outline-offset: 2px;
+}
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+    outline-offset: 0;
+}
+
+/* Evita zoom automático do iOS ao focar campos (painel admin e modal de login), só em ecrãs pequenos */
+@media (max-width: 767px) {
+    .fixed.z-\[500\] input,
+    .fixed.z-\[500\] select,
+    .fixed.z-\[500\] textarea,
+    [role="dialog"] input,
+    [role="dialog"] select,
+    [role="dialog"] textarea {
+        font-size: 16px !important;
+    }
+}
+
 /* Base utility for premium glassmorphism */
 .glass {
     background: rgba(15, 23, 42, 0.4);

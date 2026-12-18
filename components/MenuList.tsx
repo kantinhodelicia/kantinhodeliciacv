@@ -1,8 +1,8 @@
 
 import React, { useState, useMemo, useEffect } from 'react';
-import { Product, Extra } from '../types';
-import { EXTRAS } from '../constants';
-import { Target, Sparkles, Pizza, X, Link, MessageCircle, CheckCircle2, Search, Heart, PlusCircle, ShoppingCart, EyeOff, Flame, Utensils, Star } from 'lucide-react';
+import { Product } from '../types';
+import { resolveSize, isValidPrice, sizeLabel } from '../utils/cart';
+import { Target, Pizza, Search, Heart, PlusCircle, Flame, Star, X, Coffee } from 'lucide-react';
 
 interface ExtendedProduct extends Product {
   isPopular?: boolean;
@@ -25,23 +25,57 @@ interface FlyParticle {
   image?: string;
 }
 
+const SIZE_ORDER = ['PEQ', 'MEDIO', 'FAMILIAR'];
+const SIZE_SHORT: Record<string, string> = { PEQ: 'P', MEDIO: 'M', FAMILIAR: 'F', UN: 'UN' };
+
+/** Pesquisa sem distinguir maiúsculas nem acentos ("linguica" encontra "LINGUIÇA"). */
+const normalize = (s: string) =>
+  (s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+
+/** Imagem do produto com alternativa quando não há foto ou a foto não carrega. */
+const ProductImage: React.FC<{ src?: string; alt: string; drink?: boolean; className?: string }> = ({ src, alt, drink, className }) => {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => { setFailed(false); }, [src]);
+  if (!src || failed) {
+    return (
+      <div role="img" aria-label={`${alt} (sem foto)`} className={`${className || ''} bg-slate-900 flex flex-col items-center justify-center gap-2`}>
+        {drink ? <Coffee className="w-12 h-12 text-slate-600" /> : <Pizza className="w-12 h-12 text-slate-600" />}
+        <span className="text-xs font-bold text-slate-500 uppercase tracking-widest">Sem foto</span>
+      </div>
+    );
+  }
+  return <img src={src} alt={alt} loading="lazy" onError={() => setFailed(true)} className={className} />;
+};
+
 const MenuList: React.FC<Props> = ({ products, selectedSize, onSelect, halfMode, halfSelection }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [showFavoritesOnly, setShowFavoritesOnly] = useState(false);
   const [favorites, setFavorites] = useState<string[]>(() => {
-    const saved = localStorage.getItem('kd_favorites');
-    return saved ? JSON.parse(saved) : [];
+    try {
+      const saved = localStorage.getItem('kd_favorites');
+      const parsed = saved ? JSON.parse(saved) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
   });
   const [flyParticles, setFlyParticles] = useState<FlyParticle[]>([]);
   const [pressedId, setPressedId] = useState<string | null>(null);
+  const [sizeNotice, setSizeNotice] = useState<string | null>(null);
 
   useEffect(() => {
     localStorage.setItem('kd_favorites', JSON.stringify(favorites));
   }, [favorites]);
 
+  useEffect(() => {
+    if (!sizeNotice) return;
+    const t = setTimeout(() => setSizeNotice(null), 3500);
+    return () => clearTimeout(t);
+  }, [sizeNotice]);
+
   const toggleFavorite = (e: React.MouseEvent, id: string) => {
     e.stopPropagation();
-    setFavorites(prev => 
+    setFavorites(prev =>
       prev.includes(id) ? prev.filter(fid => fid !== id) : [...prev, id]
     );
   };
@@ -50,23 +84,34 @@ const MenuList: React.FC<Props> = ({ products, selectedSize, onSelect, halfMode,
   const isPickingRight = halfMode && halfSelection?.left && !halfSelection?.right;
 
   const filteredProducts = useMemo(() => {
+    const q = normalize(searchTerm);
     return products.filter(p => {
-      const matchesSearch = p.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                          p.description.toLowerCase().includes(searchTerm.toLowerCase());
+      const matchesSearch = !q || normalize(p.name).includes(q) || normalize(p.description).includes(q);
       const matchesFavorite = showFavoritesOnly ? favorites.includes(p.id) : true;
       return matchesSearch && matchesFavorite;
     });
   }, [products, searchTerm, showFavoritesOnly, favorites]);
 
   const highlights = useMemo(() => {
-    return products.filter(p => p.isPopular || p.isChefChoice).slice(0, 4);
+    return products.filter(p => (p.isPopular || p.isChefChoice) && p.isActive !== false).slice(0, 4);
   }, [products]);
+
+  const favoritesInList = useMemo(() => products.filter(p => favorites.includes(p.id)).length, [products, favorites]);
 
   const handleProductSelect = (e: React.MouseEvent, p: ExtendedProduct) => {
     if (p.isActive === false) return;
-    
-    const availableSizes = Object.keys(p.prices);
-    const sizeToUse = p.prices[selectedSize] ? selectedSize : availableSizes[0];
+
+    const sizeToUse = resolveSize(p, selectedSize);
+    if (!sizeToUse) {
+      const others = SIZE_ORDER.filter(s => isValidPrice(p.prices?.[s])).map(sizeLabel);
+      setSizeNotice(
+        p.category === 'PIZZAS'
+          ? `${p.name} não está disponível no tamanho ${sizeLabel(selectedSize)}.` + (others.length ? ' Disponível em: ' + others.join(', ') + '.' : '')
+          : `${p.name} está indisponível de momento.`
+      );
+      return;
+    }
+    setSizeNotice(null);
 
     if (halfMode) {
       setPressedId(p.id);
@@ -87,119 +132,227 @@ const MenuList: React.FC<Props> = ({ products, selectedSize, onSelect, halfMode,
   };
 
   return (
-    <div className="space-y-12 relative">
+    <div className="space-y-8 md:space-y-12 relative">
       {/* Barra de Pesquisa */}
-      <div className="flex gap-4 animate-in slide-in-from-top-4 duration-700">
-        <div className="relative flex-1">
-          <div className="absolute left-7 top-1/2 -translate-y-1/2 text-slate-500">
-            <Search className="w-5 h-5 group-focus-within:text-red-500 transition-colors" />
+      <div className="flex gap-3 animate-in slide-in-from-top-4 duration-700">
+        <div className="relative flex-1 min-w-0">
+          <div className="absolute left-5 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none">
+            <Search className="w-5 h-5" />
           </div>
-          <input 
-            type="text"
-            placeholder="O que você vai saborear hoje?"
+          <input
+            type="search"
+            aria-label="Pesquisar no cardápio"
+            placeholder="Pesquisar..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full glass rounded-[36px] py-7 pl-16 pr-8 text-white focus:outline-none focus:border-red-500/50 transition-all font-medium shadow-2xl placeholder:text-slate-600"
+            className="w-full glass rounded-[28px] min-h-[56px] py-4 pl-13 pr-12 text-base text-white focus:outline-none focus:border-red-500/50 transition-all font-medium shadow-2xl placeholder:text-slate-500 [&::-webkit-search-cancel-button]:hidden"
+            style={{ paddingLeft: '3.25rem' }}
           />
+          {searchTerm && (
+            <button
+              onClick={() => setSearchTerm('')}
+              aria-label="Limpar pesquisa"
+              className="absolute right-1 top-1/2 -translate-y-1/2 min-w-[44px] min-h-[44px] flex items-center justify-center text-slate-400 hover:text-white"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          )}
         </div>
         <button
           onClick={() => setShowFavoritesOnly(!showFavoritesOnly)}
-          className={`px-8 rounded-[36px] border transition-all duration-500 ${
-            showFavoritesOnly ? 'bg-red-600 border-red-500 text-white' : 'glass border-white/5 text-slate-500 hover:text-red-500'
+          aria-pressed={showFavoritesOnly}
+          aria-label={showFavoritesOnly ? 'Mostrar todos os produtos' : 'Mostrar só favoritos'}
+          className={`min-w-[56px] min-h-[56px] px-4 rounded-[28px] border transition-all duration-500 flex items-center justify-center gap-2 ${
+            showFavoritesOnly ? 'bg-red-600 border-red-500 text-white' : 'glass border-white/5 text-slate-400 hover:text-red-500'
           }`}
         >
           <Heart className={`w-6 h-6 ${showFavoritesOnly ? 'fill-current' : ''}`} />
         </button>
       </div>
 
+      {sizeNotice && (
+        <div role="status" className="bg-amber-500/10 border border-amber-500/30 rounded-2xl px-4 py-3 text-sm font-bold text-amber-300">
+          {sizeNotice}
+        </div>
+      )}
+
       {!searchTerm && !showFavoritesOnly && highlights.length > 0 && (
-        <div className="space-y-6">
-           <h4 className="text-[11px] font-black text-slate-500 uppercase tracking-[0.4em] ml-4 flex items-center gap-3">
+        <div className="space-y-4 md:space-y-6">
+           <h4 className="text-xs font-black text-slate-400 uppercase tracking-[0.3em] ml-2 flex items-center gap-3">
               <Star className="w-4 h-4 text-yellow-500 fill-current" /> Sugestões do Chef
            </h4>
-           <div className="flex gap-5 overflow-x-auto pb-6 scrollbar-hide snap-x px-2">
-              {highlights.map(p => (
-                <div key={`h-${p.id}`} onClick={(e) => handleProductSelect(e, p)} className="min-w-[300px] snap-center relative aspect-[16/10] rounded-[40px] overflow-hidden group cursor-pointer shadow-2xl transition-transform active:scale-95">
-                   <img src={p.image} alt={p.name} className="absolute inset-0 w-full h-full object-cover group-hover:scale-110 transition-all duration-700" />
+           <div className="flex gap-4 overflow-x-auto pb-4 scrollbar-hide snap-x px-1">
+              {highlights.map(p => {
+                const hs = resolveSize(p, selectedSize);
+                const isDrink = p.category !== 'PIZZAS';
+                return (
+                <button
+                  type="button"
+                  key={`h-${p.id}`}
+                  onClick={(e) => handleProductSelect(e, p)}
+                  aria-label={`${p.name}` + (hs ? '' : ', indisponível no tamanho ' + sizeLabel(selectedSize))}
+                  className={`min-w-[240px] md:min-w-[300px] snap-center relative aspect-[16/10] rounded-[32px] overflow-hidden group text-left shadow-2xl transition-transform active:scale-95 ${hs ? '' : 'opacity-70'}`}
+                >
+                   <ProductImage src={p.image} alt={p.name} drink={isDrink} className="absolute inset-0 w-full h-full object-cover group-hover:scale-110 transition-all duration-700" />
                    <div className="absolute inset-0 bg-gradient-to-t from-black via-black/30 to-transparent" />
-                   <div className="absolute bottom-6 left-8 right-8">
-                      <h5 className="text-2xl font-black text-white uppercase tracking-tight leading-none mb-1">{p.name}</h5>
-                      <p className="text-xs font-black text-red-500">
-                        {p.prices[selectedSize] || Object.values(p.prices)[0]}$
-                      </p>
+                   <div className="absolute bottom-5 left-5 right-5">
+                      <h5 className="text-xl font-black text-white uppercase tracking-tight leading-none mb-1">{p.name}</h5>
+                      {hs ? (
+                        <p className="text-sm font-black text-red-500">
+                          {p.prices[hs]}$ <span className="text-xs text-white/70 font-bold">{isDrink ? '' : sizeLabel(hs)}</span>
+                        </p>
+                      ) : (
+                        <p className="text-xs font-black text-amber-300 uppercase tracking-wider">Indisponível em {sizeLabel(selectedSize)}</p>
+                      )}
                    </div>
-                </div>
-              ))}
+                </button>
+                );
+              })}
            </div>
         </div>
       )}
 
       {halfMode && (isPickingLeft || isPickingRight) && (
-        <div className="bg-red-600 p-8 rounded-[40px] flex items-center justify-between animate-in zoom-in shadow-2xl">
-          <div className="flex items-center gap-5">
-            <Target className="w-8 h-8 text-white animate-pulse" />
+        <div className="bg-red-600 p-6 md:p-8 rounded-[32px] flex items-center justify-between animate-in zoom-in shadow-2xl">
+          <div className="flex items-center gap-4">
+            <Target className="w-8 h-8 text-white animate-pulse flex-shrink-0" />
             <div>
-              <p className="text-[10px] font-black text-white/60 uppercase tracking-widest">Passo da Customização</p>
-              <h4 className="text-xl font-black text-white uppercase">Selecione o {isPickingLeft ? 'Lado Esquerdo' : 'Lado Direito'}</h4>
+              <p className="text-xs font-black text-white/70 uppercase tracking-widest">Meio a meio · tamanho {sizeLabel(selectedSize)}</p>
+              <h4 className="text-lg md:text-xl font-black text-white uppercase">Escolha o {isPickingLeft ? 'lado esquerdo' : 'lado direito'}</h4>
+              <p className="text-xs font-medium text-white/80 mt-1">O preço é o do lado mais caro.</p>
             </div>
           </div>
         </div>
       )}
 
       {/* Grid de Produtos */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-8 pb-12">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-5 md:gap-8 pb-12">
+        {filteredProducts.length === 0 && (
+          <div className="md:col-span-2 py-12 px-6 flex flex-col items-center text-center border-2 border-dashed border-slate-800 rounded-[32px]">
+            {showFavoritesOnly ? <Heart className="w-10 h-10 text-slate-700 mb-4" /> : <Search className="w-10 h-10 text-slate-700 mb-4" />}
+            <p className="text-slate-200 font-black text-base">
+              {showFavoritesOnly
+                ? (favoritesInList === 0 ? 'Ainda não tem favoritos aqui' : 'Nenhum favorito corresponde à pesquisa')
+                : 'Nenhum produto encontrado'}
+            </p>
+            <p className="text-sm text-slate-400 mt-2">
+              {showFavoritesOnly ? 'Toque no coração de um produto para o guardar nos favoritos.' : 'Tente outro nome ou ingrediente.'}
+            </p>
+            {(searchTerm || showFavoritesOnly) && (
+              <button
+                onClick={() => { setSearchTerm(''); setShowFavoritesOnly(false); }}
+                className="mt-5 min-h-[44px] px-5 rounded-2xl bg-slate-800 hover:bg-red-600 text-white text-xs font-black uppercase tracking-widest transition-all"
+              >
+                Ver todo o cardápio
+              </button>
+            )}
+          </div>
+        )}
         {filteredProducts.map((p) => {
-          const hasSelectedSize = !!p.prices[selectedSize];
-          const price = hasSelectedSize ? p.prices[selectedSize] : Object.values(p.prices)[0];
-          const priceLabel = hasSelectedSize ? selectedSize : Object.keys(p.prices)[0];
-          
-          const isAvailable = p.isActive !== false;
+          const isDrink = p.category !== 'PIZZAS';
+          const sizeToUse = resolveSize(p, selectedSize);
+          const sizeUnavailable = !sizeToUse;
+          const price = sizeToUse ? p.prices[sizeToUse] : undefined;
+
+          const isActive = p.isActive !== false;
           const isFav = favorites.includes(p.id);
           const isSelected = (halfMode && (halfSelection?.left?.id === p.id || halfSelection?.right?.id === p.id));
-
-          const availableSizesList = ['PEQ', 'MEDIO', 'FAMILIAR', 'UN'].filter(s => !!p.prices[s]);
+          const canOrder = isActive && !sizeUnavailable;
+          const otherSizes = SIZE_ORDER.filter(s => isValidPrice(p.prices?.[s]));
 
           return (
-            <div key={p.id} onClick={(e) => isAvailable && handleProductSelect(e, p)} className={`group relative flex flex-col rounded-[52px] border transition-all duration-700 overflow-hidden ${!isAvailable ? 'opacity-40 grayscale pointer-events-none' : 'hover:-translate-y-4 hover:shadow-[0_40px_80px_-20px_rgba(0,0,0,0.8)] shadow-2xl'} ${isSelected ? 'border-red-600 bg-red-600/10' : 'border-white/5 glass'}`}>
+            <div
+              key={p.id}
+              data-product-id={p.id}
+              onClick={(e) => isActive && handleProductSelect(e, p)}
+              className={`group relative flex flex-col rounded-[36px] md:rounded-[44px] border transition-all duration-500 overflow-hidden ${
+                !isActive ? 'opacity-60 grayscale' : sizeUnavailable ? 'opacity-80 cursor-pointer' : 'cursor-pointer hover:shadow-[0_40px_80px_-20px_rgba(0,0,0,0.8)] shadow-2xl'
+              } ${isSelected ? 'border-red-600 bg-red-600/10' : 'border-white/5 glass'} ${pressedId === p.id ? 'scale-[0.98]' : ''}`}
+            >
               <div className="relative aspect-[16/9] overflow-hidden">
-                 <img src={p.image} alt={p.name} className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-110" />
+                 <ProductImage src={p.image} alt={p.name} drink={isDrink} className={`w-full h-full object-cover transition-transform duration-700 ${canOrder ? 'group-hover:scale-105' : ''}`} />
                  <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-transparent to-transparent opacity-80" />
-                 <button onClick={(e) => toggleFavorite(e, p.id)} className="absolute top-6 right-6 p-4 bg-black/40 backdrop-blur-xl rounded-2xl border border-white/10 text-white hover:text-red-500 transition-all z-10">
+                 <button
+                   onClick={(e) => toggleFavorite(e, p.id)}
+                   aria-pressed={isFav}
+                   aria-label={isFav ? `Remover ${p.name} dos favoritos` : `Adicionar ${p.name} aos favoritos`}
+                   className="absolute top-3 right-3 min-w-[48px] min-h-[48px] flex items-center justify-center bg-black/50 backdrop-blur-xl rounded-2xl border border-white/10 text-white hover:text-red-500 transition-all z-10"
+                 >
                     <Heart className={`w-5 h-5 ${isFav ? 'fill-current text-red-500' : ''}`} />
                  </button>
-                 <div className="absolute bottom-6 left-8 flex gap-3">
-                    {p.isPopular && <div className="bg-red-600 px-3 py-1 rounded-lg text-[9px] font-black uppercase text-white shadow-lg"><Flame className="w-3.5 h-3.5 inline mr-1" /> Hot</div>}
-                    {p.isChefChoice && <div className="bg-blue-600 px-3 py-1 rounded-lg text-[9px] font-black uppercase text-white shadow-lg"><Star className="w-3.5 h-3.5 inline mr-1" /> Elite</div>}
+                 <div className="absolute bottom-4 left-5 flex gap-2 flex-wrap">
+                    {p.isPopular && <div className="bg-red-600 px-3 py-1 rounded-lg text-xs font-black uppercase text-white shadow-lg"><Flame className="w-3.5 h-3.5 inline mr-1" /> Hot</div>}
+                    {p.isChefChoice && <div className="bg-slate-800 border border-blue-500/40 px-3 py-1 rounded-lg text-xs font-black uppercase text-blue-300 shadow-lg"><Star className="w-3.5 h-3.5 inline mr-1" /> Elite</div>}
                  </div>
+                 {!isActive && (
+                   <div className="absolute top-3 left-3 bg-slate-950/90 border border-red-500/40 text-red-400 px-3 py-1.5 rounded-xl text-xs font-black uppercase tracking-widest">
+                     Esgotado
+                   </div>
+                 )}
+                 {isActive && sizeUnavailable && (
+                   <div className="absolute top-3 left-3 bg-slate-950/90 border border-amber-500/40 text-amber-300 px-3 py-1.5 rounded-xl text-xs font-black uppercase tracking-widest">
+                     Sem tamanho {SIZE_SHORT[selectedSize] || selectedSize}
+                   </div>
+                 )}
               </div>
 
-              <div className="p-10 flex flex-col flex-1">
-                <div className="flex justify-between items-start mb-4">
-                  <h3 className="text-3xl font-black text-white tracking-tighter uppercase leading-none group-hover:text-red-600 transition-colors">{p.name}</h3>
-                  <div className="text-right">
-                     <p className="text-3xl font-black text-white tracking-tighter">{price}<span className="text-red-600">$</span></p>
-                     {!hasSelectedSize && (
-                       <p className="text-[9px] font-black text-slate-500 uppercase tracking-widest mt-1">Ref: {priceLabel}</p>
+              <div className="p-5 md:p-8 flex flex-col flex-1">
+                <div className="flex justify-between items-start gap-3 mb-3">
+                  <h3 className="text-xl md:text-2xl font-black text-white tracking-tight uppercase leading-tight min-w-0 break-words">{p.name}</h3>
+                  <div className="text-right flex-shrink-0">
+                     {price !== undefined ? (
+                       <>
+                         <p className="text-2xl md:text-3xl font-black text-white tracking-tighter">{price}<span className="text-red-600">$</span></p>
+                         <p className="text-xs font-bold text-slate-400 uppercase tracking-wider mt-0.5">{isDrink ? 'unidade' : sizeLabel(sizeToUse!)}</p>
+                       </>
+                     ) : (
+                       <p className="text-sm font-black text-amber-300 uppercase tracking-wider max-w-[120px]">Indisponível</p>
                      )}
                   </div>
                 </div>
-                <p className="text-sm text-slate-400 font-medium leading-relaxed mb-10 flex-1">{p.description}</p>
-                <div className="flex items-center justify-between pt-6 border-t border-white/5">
-                   <div className="flex gap-2">
-                      {availableSizesList.map(s => (
-                        <div 
-                          key={s} 
-                          className={`w-9 h-9 rounded-xl flex items-center justify-center text-[10px] font-black border transition-all ${
-                            selectedSize === s || (!hasSelectedSize && priceLabel === s)
-                            ? 'bg-red-600 border-red-500 text-white shadow-lg shadow-red-900/20' 
-                            : 'bg-slate-800 border-slate-700 text-slate-500'
+                <p className="text-sm text-slate-400 font-medium leading-relaxed mb-5 flex-1">{p.description}</p>
+                {isActive && sizeUnavailable && p.category === 'PIZZAS' && otherSizes.length > 0 && (
+                  <p className="text-sm font-bold text-amber-300 mb-4">
+                    Não há no tamanho {sizeLabel(selectedSize)}. Disponível em: {otherSizes.map(sizeLabel).join(', ')}.
+                  </p>
+                )}
+                {!isActive && (
+                  <p className="text-sm font-bold text-red-400 mb-4">Esgotado de momento.</p>
+                )}
+                <div className="flex items-center justify-between pt-4 border-t border-white/5">
+                   <div className="flex gap-2" aria-label="Tamanhos disponíveis">
+                      {!isDrink && SIZE_ORDER.map(s => {
+                        const has = isValidPrice(p.prices?.[s]);
+                        const current = selectedSize === s;
+                        return (
+                        <div
+                          key={s}
+                          title={`${sizeLabel(s)}${has ? '' : ': indisponível'}`}
+                          aria-label={`${sizeLabel(s)}${has ? '' : ': indisponível'}`}
+                          className={`w-9 h-9 rounded-xl flex items-center justify-center text-xs font-black border transition-all ${
+                            !has
+                              ? 'bg-slate-900 border-slate-800 text-slate-600 line-through'
+                              : current
+                                ? 'bg-red-600 border-red-500 text-white shadow-lg shadow-red-900/20'
+                                : 'bg-slate-800 border-slate-700 text-slate-300'
                           }`}
                         >
-                          {s[0]}
+                          {SIZE_SHORT[s]}
                         </div>
-                      ))}
+                        );
+                      })}
+                      {isDrink && (
+                        <div className="h-9 px-3 rounded-xl flex items-center justify-center text-xs font-black border bg-slate-800 border-slate-700 text-slate-300">Unidade</div>
+                      )}
                    </div>
-                   {!halfMode && <PlusCircle className="w-9 h-9 text-slate-700 group-hover:text-red-600 transition-colors" />}
+                   {!halfMode && canOrder && (
+                     <span className="min-w-[44px] min-h-[44px] flex items-center justify-center" aria-hidden="true">
+                       <PlusCircle className="w-9 h-9 text-slate-500 group-hover:text-red-600 transition-colors" />
+                     </span>
+                   )}
+                   {!halfMode && isActive && sizeUnavailable && (
+                     <span className="text-xs font-black uppercase tracking-wider text-amber-300">Escolha outro tamanho</span>
+                   )}
                 </div>
               </div>
             </div>
@@ -210,11 +363,7 @@ const MenuList: React.FC<Props> = ({ products, selectedSize, onSelect, halfMode,
       {flyParticles.map(pt => (
         <div key={pt.id} className="fixed pointer-events-none z-[1000] animate-fly-to-cart" style={{ left: pt.x, top: pt.y }}>
           <div className="w-24 h-24 rounded-full overflow-hidden border-4 border-white shadow-[0_20px_50px_rgba(0,0,0,0.5)] bg-slate-900">
-            <img 
-              src={pt.image || "https://cdn-icons-png.flaticon.com/512/3132/3132693.png"} 
-              className="w-full h-full object-cover" 
-              alt="Animação de pedido"
-            />
+            <ProductImage src={pt.image} alt="" className="w-full h-full object-cover" />
           </div>
         </div>
       ))}

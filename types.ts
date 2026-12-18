@@ -41,10 +41,25 @@ export interface DeliveryZone {
 export interface User {
   name: string;
   phone: string;
+  email?: string;
+  photoURL?: string;
+  memberSince?: string;
   points: number;
   ordersCount: number;
   level: 'BRONZE' | 'PRATA' | 'OURO' | 'DIAMANTE';
   isAdmin?: boolean;
+}
+
+// Pedido guardado localmente no aparelho do cliente (só para o cliente ver os seus próprios
+// pedidos). Os pedidos reais vivem em `web_orders` no servidor, que só a equipa pode ler.
+export interface MyOrder {
+  id: string;
+  timestamp: number;
+  total: number;
+  itemsDetail: string;
+  status: OrderStatus;
+  paymentMethod?: 'DINHEIRO' | 'CARTAO' | 'USDT' | 'VINTI4';
+  zoneName?: string;
 }
 
 export type OrderStatus = 'RECEBIDO' | 'PREPARO' | 'PRONTO' | 'ENTREGUE' | 'CONCLUIDO' | 'CANCELADO';

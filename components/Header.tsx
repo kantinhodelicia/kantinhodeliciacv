@@ -1,7 +1,7 @@
 
-import React from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { User } from '../types';
-import { User as UserIcon, LogOut, Award, ShieldAlert, Tv, ShoppingBag } from 'lucide-react';
+import { User as UserIcon, LogOut, Award, ShieldAlert, Tv, ShoppingBag, ChevronDown, UserCircle } from 'lucide-react';
 
 interface Props {
   user: User | null;
@@ -17,6 +17,29 @@ interface Props {
 }
 
 const Header: React.FC<Props> = ({ user, cartCount, onLogin, onLogout, onOpenProfile, onOpenAdmin, onOpenLive, onOpenCart, backgroundUrl, hasLive }) => {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onDown = (e: MouseEvent | TouchEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setMenuOpen(false); };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('touchstart', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('touchstart', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [menuOpen]);
+
+  useEffect(() => { if (!user) setMenuOpen(false); }, [user]);
+
+  const pick = (fn: () => void) => () => { setMenuOpen(false); fn(); };
+
   return (
     <header className="relative py-16 px-4 overflow-hidden min-h-[400px] flex items-center justify-center">
       {/* ... existing dynamic background and overlays ... */}
@@ -36,6 +59,74 @@ const Header: React.FC<Props> = ({ user, cartCount, onLogin, onLogout, onOpenPro
         <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[600px] h-[600px] bg-red-600/10 blur-[100px] -z-10 rounded-full animate-pulse"></div>
       )}
       
+      {/* Canto superior direito: perfil + carrinho */}
+      <div className="absolute top-4 right-4 z-30 flex items-center gap-2" ref={menuRef}>
+        <button
+          onClick={onOpenCart}
+          className="relative min-w-[44px] min-h-[44px] flex items-center justify-center glass border border-white/10 rounded-full text-slate-200 hover:text-white transition-all"
+          aria-label="Abrir carrinho"
+        >
+          <ShoppingBag className="w-5 h-5" />
+          {cartCount > 0 && (
+            <span className="absolute -top-1 -right-1 min-w-[20px] h-5 px-1 bg-red-600 text-white text-[10px] font-black flex items-center justify-center rounded-full border-2 border-slate-900">
+              {cartCount}
+            </span>
+          )}
+        </button>
+
+        {user ? (
+          <div className="relative">
+            <button
+              onClick={() => setMenuOpen(o => !o)}
+              className="min-h-[44px] flex items-center gap-2 pl-1.5 pr-3 glass border border-white/10 rounded-full hover:bg-white/5 transition-all"
+              aria-haspopup="menu"
+              aria-expanded={menuOpen}
+              aria-label="Menu do perfil"
+            >
+              <span className="w-9 h-9 rounded-full bg-gradient-to-br from-red-600 to-red-800 flex items-center justify-center relative">
+                <UserIcon className="w-4 h-4 text-white" />
+                {user.points > 0 && (
+                  <span className="absolute -bottom-0.5 -right-0.5 bg-yellow-500 p-0.5 rounded-full ring-2 ring-slate-900">
+                    <Award className="w-2 h-2 text-slate-900" />
+                  </span>
+                )}
+              </span>
+              <span className="hidden sm:block text-xs font-black text-slate-100 max-w-[110px] truncate">{user.name.split(' ')[0]}</span>
+              <ChevronDown className={`w-4 h-4 text-slate-300 transition-transform ${menuOpen ? 'rotate-180' : ''}`} />
+            </button>
+
+            {menuOpen && (
+              <div role="menu" className="absolute right-0 mt-2 w-64 bg-slate-950/95 backdrop-blur-xl border border-slate-800 rounded-3xl shadow-2xl p-2 animate-in fade-in zoom-in duration-150 origin-top-right">
+                <div className="px-4 py-3 border-b border-slate-800 mb-1">
+                  <p className="text-sm font-black text-white truncate">{user.name}</p>
+                  <p className="text-[11px] font-bold text-yellow-500 mt-0.5">{user.points} pontos</p>
+                </div>
+                <button role="menuitem" onClick={pick(onOpenProfile)} className="w-full min-h-[44px] flex items-center gap-3 px-4 rounded-2xl text-sm font-bold text-slate-100 hover:bg-white/5 transition-colors">
+                  <UserCircle className="w-4 h-4 text-slate-300" /> Meu perfil
+                </button>
+                {user.isAdmin && (
+                  <button role="menuitem" onClick={pick(onOpenAdmin)} className="w-full min-h-[44px] flex items-center gap-3 px-4 rounded-2xl text-sm font-bold text-red-400 hover:bg-red-500/10 transition-colors">
+                    <ShieldAlert className="w-4 h-4" /> Painel administrador
+                  </button>
+                )}
+                <div className="h-px bg-slate-800 my-1"></div>
+                <button role="menuitem" onClick={pick(onLogout)} className="w-full min-h-[44px] flex items-center gap-3 px-4 rounded-2xl text-sm font-bold text-slate-300 hover:text-red-400 hover:bg-red-500/10 transition-colors">
+                  <LogOut className="w-4 h-4" /> Sair
+                </button>
+              </div>
+            )}
+          </div>
+        ) : (
+          <button
+            onClick={onLogin}
+            className="min-h-[44px] flex items-center gap-2 px-4 glass border border-white/10 rounded-full hover:bg-white/5 transition-all"
+          >
+            <UserIcon className="w-4 h-4 text-white" />
+            <span className="text-[11px] font-black text-white uppercase tracking-widest">Entrar</span>
+          </button>
+        )}
+      </div>
+
       <div className="max-w-4xl mx-auto flex flex-col items-center relative">
         {hasLive && (
           <button 
@@ -61,81 +152,6 @@ const Header: React.FC<Props> = ({ user, cartCount, onLogin, onLogout, onOpenPro
           </div>
         </div>
         
-        <div className="flex items-center gap-4 glass border-white/10 px-6 py-2.5 rounded-full shadow-2xl animate-in fade-in slide-in-from-bottom-8 duration-1000">
-          {user ? (
-            <>
-              <button 
-                onClick={onOpenProfile}
-                className="flex items-center gap-2 group"
-              >
-                <div className="w-10 h-10 rounded-full bg-gradient-to-br from-red-600 to-red-800 border-2 border-slate-800 flex items-center justify-center group-hover:scale-110 transition-transform relative overflow-hidden">
-                  <UserIcon className="w-5 h-5 text-white" />
-                  {user.points > 0 && (
-                    <div className="absolute -bottom-1 right-0 bg-yellow-500 p-0.5 rounded-full ring-2 ring-slate-900">
-                      <Award className="w-2 h-2 text-slate-900" />
-                    </div>
-                  )}
-                </div>
-                <div className="text-left hidden sm:block">
-                  <span className="text-xs font-black text-slate-100 block leading-tight">{user.name.split(' ')[0]}</span>
-                  <span className="text-[9px] font-black text-yellow-500 uppercase tracking-tighter">{user.points} Pontos</span>
-                </div>
-              </button>
-              
-              <div className="w-px h-6 bg-white/10"></div>
-            </>
-          ) : (
-            <>
-              <button 
-                onClick={onLogin}
-                className="flex items-center gap-2 px-4 py-2 hover:bg-white/5 rounded-full transition-all group"
-              >
-                <div className="w-8 h-8 rounded-full bg-slate-800 flex items-center justify-center group-hover:bg-red-600 transition-colors">
-                  <UserIcon className="w-4 h-4 text-white" />
-                </div>
-                <span className="text-[10px] font-black text-white uppercase tracking-widest">Entrar</span>
-              </button>
-              <div className="w-px h-6 bg-white/10"></div>
-            </>
-          )}
-
-          <button 
-            onClick={onOpenCart}
-            className="relative p-2 text-slate-400 hover:text-white transition-all group"
-          >
-            <ShoppingBag className="w-5 h-5 group-hover:scale-110 transition-transform" />
-            {cartCount > 0 && (
-              <span className="absolute -top-1 -right-1 w-5 h-5 bg-red-600 text-white text-[9px] font-black flex items-center justify-center rounded-full border-2 border-slate-900 animate-in zoom-in">
-                {cartCount}
-              </span>
-            )}
-          </button>
-
-          <div className="w-px h-6 bg-white/10"></div>
-
-          {user?.isAdmin && (
-            <>
-              <button 
-                onClick={onOpenAdmin}
-                className="p-2 text-red-500 hover:bg-red-500/10 rounded-full transition-all flex items-center justify-center"
-                title="Painel Admin"
-              >
-                <ShieldAlert className="w-5 h-5" />
-              </button>
-              <div className="w-px h-6 bg-white/10"></div>
-            </>
-          )}
-          
-          {user && (
-            <button 
-              onClick={onLogout}
-              className="p-2 text-slate-400 hover:text-red-500 hover:bg-red-500/10 rounded-full transition-all"
-              title="Sair"
-            >
-              <LogOut className="w-4 h-4" />
-            </button>
-          )}
-        </div>
       </div>
     </header>
   );

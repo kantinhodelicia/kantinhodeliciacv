@@ -2,6 +2,7 @@
 import React, { useState, useMemo } from 'react';
 import { CartItem, DeliveryZone, User, Extra, Product } from '../types';
 import { EXTRAS } from '../constants';
+import { computeTotals, DEFAULT_MIN_ORDER_CVE, normalizeCvPhone, sizeLabel, PICKUP_ZONE } from '../utils/cart';
 import { X, Trash2, Plus, Minus, Printer, MessageCircle, CheckCircle2, ShoppingBag, PlusCircle, MinusCircle, FileText, MapPin, ChevronDown, ChevronUp, Sparkles, Package, Info, AlertCircle, Zap, ArrowRight, Banknote, CreditCard, Bitcoin, User as UserIcon } from 'lucide-react';
 
 type PaymentMethod = 'DINHEIRO' | 'CARTAO' | 'USDT' | 'VINTI4';
@@ -21,16 +22,41 @@ interface Props {
   onOrderComplete?: (total: number, paymentMethod: PaymentMethod, guestData?: { name: string, phone: string }) => void;
   boxPrice?: number;
   minOrder?: number;
+  acceptingOrders?: boolean;
   onAddProduct?: (product: Product, size: string) => void;
+  /** Zonas de entrega disponíveis (para escolher a zona dentro do carrinho). */
+  zones?: DeliveryZone[];
+  onSelectZone?: (zone: DeliveryZone) => void;
+  /** Avisos da revalidação do carrinho (App). */
+  notices?: string[];
+  onDismissNotices?: () => void;
+  /** Relê o cardápio/definições e revalida o carrinho antes de enviar. */
+  onBeforeSend?: () => Promise<{ ok: boolean; total: number; messages: string[] }>;
 }
 
-const CartSheet: React.FC<Props> = ({ cart, products, zone, notes, onNotesChange, onClose, onUpdateQty, onRemove, onToggleExtra, clearCart, user, onOrderComplete, boxPrice = 100, minOrder = 0, onAddProduct }) => {
+const CartSheet: React.FC<Props> = ({ cart, products, zone, notes, onNotesChange, onClose, onUpdateQty, onRemove, onToggleExtra, clearCart, user, onOrderComplete, boxPrice = 100, minOrder = DEFAULT_MIN_ORDER_CVE, acceptingOrders = true, onAddProduct, notices = [], onDismissNotices, onBeforeSend, zones = [], onSelectZone }) => {
   const [expandedExtras, setExpandedExtras] = useState<Set<string>>(new Set());
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('DINHEIRO');
-  const [guestName, setGuestName] = useState('');
-  const [guestPhone, setGuestPhone] = useState('');
+  // Dados de contacto ficam guardados no aparelho para o próximo pedido (o carrinho desmonta ao fechar).
+  const readContact = (key: string) => { try { return localStorage.getItem(key) || ''; } catch { return ''; } };
+  const [guestName, setGuestNameState] = useState(() => readContact('kd_checkout_name'));
+  const [guestPhone, setGuestPhoneState] = useState(() => readContact('kd_checkout_phone'));
+  const saveContact = (key: string, v: string) => { try { localStorage.setItem(key, v); } catch { /* sem armazenamento */ } };
+  const setGuestName = (v: string) => { setGuestNameState(v); saveContact('kd_checkout_name', v); };
+  const setGuestPhone = (v: string) => { setGuestPhoneState(v); saveContact('kd_checkout_phone', v); };
   const [showGuestError, setShowGuestError] = useState(false);
+  const [showZoneError, setShowZoneError] = useState(false);
+  // Cliente com sessão Google não tem telefone na conta: pede-se o WhatsApp aqui.
+  const needsPhone = !user || !normalizeCvPhone(user.phone);
+  const contactName = (user?.name || guestName).trim();
+  const contactPhoneRaw = !needsPhone ? (user?.phone || '') : guestPhone;
+  const contactPhone = normalizeCvPhone(contactPhoneRaw);
+  const nameOk = !!user || guestName.trim().length >= 2;
+  const phoneOk = !!contactPhone;
+  const zoneOk = !!zone;
   const [vinti4Loading, setVinti4Loading] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const sendingRef = React.useRef(false);
 
   const hasPizza = cart.some(i => i.needsBox);
   const hasDrink = cart.some(i => !i.needsBox);
@@ -57,14 +83,8 @@ const CartSheet: React.FC<Props> = ({ cart, products, zone, notes, onNotesChange
     });
   };
 
-  const subtotal = cart.reduce((acc, item) => {
-    const extrasPrice = item.extras.reduce((sum, e) => sum + e.price, 0);
-    return acc + ((item.price + extrasPrice) * item.quantity);
-  }, 0);
-  
-  const boxesPrice = cart.reduce((acc, item) => item.needsBox ? acc + (boxPrice * item.quantity) : acc, 0);
-  const deliveryPrice = zone?.price || 0;
-  const total = subtotal + boxesPrice + deliveryPrice;
+  const { subtotal, boxesPrice, boxCount, deliveryPrice, total: displayedTotal } = computeTotals(cart, boxPrice, zone);
+  const total = displayedTotal;
   
   const isBelowMin = total < minOrder;
 
@@ -141,25 +161,27 @@ const CartSheet: React.FC<Props> = ({ cart, products, zone, notes, onNotesChange
     }, 250);
   };
 
-  const handleWhatsApp = () => {
+  const handleWhatsApp = (totalOverride?: number) => {
+    const total = typeof totalOverride === 'number' ? totalOverride : displayedTotal;
     if (isBelowMin) return;
 
     const paymentLabels: Record<PaymentMethod, string> = {
       'DINHEIRO': '💵 Dinheiro',
       'CARTAO': '💳 Cartão',
+      'VINTI4': '💳 Vinti4',
       'USDT': '₿ USDT (Crypto)'
     };
 
     let msg = `*🍔 NOVO PEDIDO - KANTINHO DELÍCIA*\n`;
     msg += `--------------------------------\n`;
-    msg += `👤 *Cliente:* ${user?.name || guestName || 'Convidado'}\n`;
-    msg += `📞 *WhatsApp:* ${user?.phone || guestPhone || ''}\n`;
+    msg += `👤 *Cliente:* ${contactName || 'Convidado'}\n`;
+    msg += `📞 *WhatsApp:* ${contactPhone || contactPhoneRaw || ''}\n`;
     msg += `📍 *Zona:* ${zone ? zone.name : 'Retirada no Balcão'}\n`;
     msg += `💳 *Pagamento:* ${paymentLabels[paymentMethod]}\n`;
     msg += `--------------------------------\n\n`;
     
     cart.forEach(item => {
-      msg += `✅ *${item.quantity}x ${item.name}* (${item.size})\n`;
+      msg += `✅ *${item.quantity}x ${item.name}*${item.size && item.size !== 'UN' ? ` (${sizeLabel(item.size)})` : ''}\n`;
       if (item.extras.length > 0) {
         msg += `  └ _Extras: ${item.extras.map(e => e.name).join(', ')}_\n`;
       }
@@ -181,12 +203,13 @@ const CartSheet: React.FC<Props> = ({ cart, products, zone, notes, onNotesChange
     window.open(url, '_blank');
     
     if (onOrderComplete) {
-      onOrderComplete(total, paymentMethod, !user ? { name: guestName, phone: guestPhone } : undefined);
+      onOrderComplete(total, paymentMethod, { name: contactName, phone: contactPhone || contactPhoneRaw.trim() });
     }
   };
 
-  const handleVinti4 = async () => {
-    if (!user && (!guestName || !guestPhone)) {
+  const handleVinti4 = async (totalOverride?: number) => {
+    const total = typeof totalOverride === 'number' ? totalOverride : displayedTotal;
+    if (!nameOk || !phoneOk) {
       setShowGuestError(true);
       return;
     }
@@ -206,7 +229,7 @@ const CartSheet: React.FC<Props> = ({ cart, products, zone, notes, onNotesChange
         return;
       }
       if (onOrderComplete) {
-        onOrderComplete(total, 'VINTI4', !user ? { name: guestName, phone: guestPhone } : undefined);
+        onOrderComplete(total, 'VINTI4', { name: contactName, phone: contactPhone || contactPhoneRaw.trim() });
       }
       window.location.href = data.paymentUrl;
     } catch {
@@ -216,23 +239,45 @@ const CartSheet: React.FC<Props> = ({ cart, products, zone, notes, onNotesChange
     }
   };
 
-  const handleFinalOrder = () => {
-    if (!user && (!guestName || !guestPhone)) {
+  const handleFinalOrder = async () => {
+    if (sendingRef.current) return; // evita duplo envio
+    if (!nameOk || !phoneOk) {
       setShowGuestError(true);
       return;
     }
-    if (paymentMethod === 'VINTI4') {
-      handleVinti4();
+    if (!zoneOk) {
+      setShowZoneError(true);
       return;
     }
-    handleWhatsApp();
+    if (cart.length === 0 || !acceptingOrders) return;
+    sendingRef.current = true;
+    setChecking(true);
+    try {
+      let checkedTotal: number | undefined;
+      if (onBeforeSend) {
+        const check = await onBeforeSend();
+        // Algo mudou (preços, itens, loja fechada, mínimo): mostra o aviso e espera nova confirmação.
+        if (!check.ok) return;
+        checkedTotal = check.total;
+      } else if (isBelowMin) {
+        return;
+      }
+      if (paymentMethod === 'VINTI4') {
+        await handleVinti4(checkedTotal);
+        return;
+      }
+      handleWhatsApp(checkedTotal);
+    } finally {
+      setChecking(false);
+      sendingRef.current = false;
+    }
   };
 
   return (
     <div className="fixed inset-0 z-[100] flex justify-end no-print">
       <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose}></div>
       
-      <div className="relative w-full max-w-lg glass h-full flex flex-col border-l border-white/10 shadow-2xl animate-in slide-in-from-right duration-500">
+      <div className="relative w-full max-w-lg glass h-full flex flex-col overflow-y-auto border-l border-white/10 shadow-2xl animate-in slide-in-from-right duration-500">
         <div className="flex items-center justify-between p-7 border-b border-white/5 bg-white/5 backdrop-blur-sm">
           <div>
             <h2 className="text-2xl font-black text-white tracking-tight flex items-center gap-2">
@@ -250,15 +295,26 @@ const CartSheet: React.FC<Props> = ({ cart, products, zone, notes, onNotesChange
                 <Trash2 className="w-4 h-4" /> Limpar
               </button>
             )}
-            <button onClick={onClose} className="p-3 hover:bg-slate-800 rounded-full transition-colors">
+            <button onClick={onClose} aria-label="Fechar carrinho" className="min-w-[44px] min-h-[44px] flex items-center justify-center p-3 hover:bg-slate-800 rounded-full transition-colors">
               <X className="w-6 h-6" />
             </button>
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-6 space-y-6">
+        <div className="shrink-0 p-6 space-y-6">
           {cart.length === 0 ? (
-            <div className="h-full flex flex-col items-center justify-center text-slate-500 text-center px-10">
+            <div className="h-full flex flex-col items-center justify-center text-slate-500 text-center px-6">
+              {notices.length > 0 && (
+                <div role="alert" className="w-full bg-red-600/10 border border-red-500/30 p-4 rounded-3xl text-left space-y-1 mb-8">
+                  <p className="text-xs font-black text-red-400 uppercase tracking-widest">O carrinho foi revisto</p>
+                  {notices.map((n, i) => (
+                    <p key={i} className="text-sm font-medium text-slate-200 leading-snug">{n}</p>
+                  ))}
+                  {onDismissNotices && (
+                    <button onClick={onDismissNotices} className="min-h-[44px] text-xs font-black uppercase tracking-widest text-slate-300 hover:text-white">Fechar aviso</button>
+                  )}
+                </div>
+              )}
               <div className="w-24 h-24 bg-slate-900/40 rounded-full flex items-center justify-center mb-6 border border-slate-800">
                 <ShoppingBag className="w-10 h-10 opacity-10" />
               </div>
@@ -267,11 +323,35 @@ const CartSheet: React.FC<Props> = ({ cart, products, zone, notes, onNotesChange
             </div>
           ) : (
             <div className="space-y-4">
+              {notices.length > 0 && (
+                <div role="alert" className="bg-red-600/10 border border-red-500/30 p-4 rounded-3xl flex items-start gap-3 mb-4">
+                  <AlertCircle className="w-6 h-6 text-red-400 flex-shrink-0" />
+                  <div className="flex-1 min-w-0 space-y-1">
+                    <p className="text-xs font-black text-red-400 uppercase tracking-widest">O carrinho foi revisto</p>
+                    {notices.map((n, i) => (
+                      <p key={i} className="text-sm font-medium text-slate-200 leading-snug">{n}</p>
+                    ))}
+                  </div>
+                  {onDismissNotices && (
+                    <button onClick={onDismissNotices} aria-label="Fechar aviso" className="min-w-[44px] min-h-[44px] -mr-2 -mt-2 flex items-center justify-center text-slate-400 hover:text-white">
+                      <X className="w-5 h-5" />
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {!acceptingOrders && (
+                <div role="status" className="bg-amber-500/10 border border-amber-500/30 p-4 rounded-3xl flex items-center gap-3 mb-4">
+                  <AlertCircle className="w-6 h-6 text-amber-500 flex-shrink-0" />
+                  <p className="text-sm font-bold text-amber-400 leading-snug">De momento não estamos a receber pedidos. Pode manter o carrinho e tentar mais tarde.</p>
+                </div>
+              )}
+
               {isBelowMin && (
                 <div className="bg-amber-600/10 border border-amber-500/30 p-4 rounded-3xl flex items-center gap-4 mb-4 animate-pulse">
                   <AlertCircle className="w-6 h-6 text-amber-500 flex-shrink-0" />
-                  <p className="text-[10px] font-black text-amber-500 uppercase tracking-widest leading-relaxed">
-                    Pedido mínimo para entrega: {minOrder}$. Falta {(minOrder - total)}$ para completar.
+                  <p className="text-xs font-black text-amber-500 uppercase tracking-widest leading-relaxed">
+                    Pedido mínimo: {minOrder}$. Faltam {minOrder - total}$ para completar (o total inclui caixas e entrega).
                   </p>
                 </div>
               )}
@@ -288,7 +368,7 @@ const CartSheet: React.FC<Props> = ({ cart, products, zone, notes, onNotesChange
                       <div className="flex-1">
                         <div className="flex items-center gap-2 mb-1">
                           <h3 className="font-black text-lg text-slate-100 leading-tight">{item.name}</h3>
-                          <span className="bg-red-600/10 text-red-500 text-[9px] font-black px-2 py-0.5 rounded-lg border border-red-500/10 uppercase">{item.size}</span>
+                          <span className="bg-red-600/10 text-red-500 text-[9px] font-black px-2 py-0.5 rounded-lg border border-red-500/10 uppercase">{sizeLabel(item.size)}</span>
                           {item.needsBox && (
                             <span className="text-slate-500 flex items-center gap-1" title={`Requer Caixa (+${boxPrice}$)`}>
                               <Package className="w-3.5 h-3.5" />
@@ -306,8 +386,9 @@ const CartSheet: React.FC<Props> = ({ cart, products, zone, notes, onNotesChange
                         )}
                       </div>
                       <button 
-                        onClick={() => onRemove(item.uniqueId)} 
-                        className="p-2 text-slate-600 hover:text-red-500 hover:bg-red-500/10 rounded-2xl transition-all"
+                        onClick={() => onRemove(item.uniqueId)}
+                        aria-label={`Remover ${item.name}`}
+                        className="min-w-[44px] min-h-[44px] flex items-center justify-center text-slate-600 hover:text-red-500 hover:bg-red-500/10 rounded-2xl transition-all"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
@@ -326,9 +407,9 @@ const CartSheet: React.FC<Props> = ({ cart, products, zone, notes, onNotesChange
 
                     <div className="flex items-center justify-between">
                       <div className="flex items-center bg-slate-950/40 rounded-2xl p-1 border border-slate-800/50">
-                        <button onClick={() => onUpdateQty(item.uniqueId, -1)} className="p-2 text-slate-500"><Minus className="w-3.5 h-3.5" /></button>
+                        <button onClick={() => onUpdateQty(item.uniqueId, -1)} aria-label="Diminuir quantidade" className="min-w-[44px] min-h-[44px] flex items-center justify-center text-slate-500"><Minus className="w-3.5 h-3.5" /></button>
                         <span className="w-10 text-center font-black text-slate-200">{item.quantity}</span>
-                        <button onClick={() => onUpdateQty(item.uniqueId, 1)} className="p-2 text-slate-500"><Plus className="w-3.5 h-3.5" /></button>
+                        <button onClick={() => onUpdateQty(item.uniqueId, 1)} aria-label="Aumentar quantidade" className="min-w-[44px] min-h-[44px] flex items-center justify-center text-slate-500"><Plus className="w-3.5 h-3.5" /></button>
                       </div>
                       <div className="text-right">
                         <span className="font-black text-xl text-slate-100">{(unitPrice * item.quantity)}$</span>
@@ -349,7 +430,11 @@ const CartSheet: React.FC<Props> = ({ cart, products, zone, notes, onNotesChange
                   </div>
                   <div className="space-y-3">
                     {upsellItems.map(item => {
-                      const defaultSize = Object.keys(item.prices)[0];
+                      // Pizza sugerida entra no tamanho Média (o tamanho por omissão do menu) quando existe;
+                      // antes entrava sempre no primeiro tamanho da lista (Familiar, o mais caro).
+                      const defaultSize = item.category === 'PIZZAS'
+                        ? (['MEDIO', 'FAMILIAR', 'PEQ'].find(s => typeof item.prices?.[s] === 'number' && item.prices[s] > 0) || Object.keys(item.prices)[0])
+                        : (Object.keys(item.prices).includes('UN') ? 'UN' : Object.keys(item.prices)[0]);
                       const price = item.prices[defaultSize];
                       return (
                         <div key={item.id} className="flex items-center gap-4 p-4 bg-slate-900/30 border border-yellow-500/10 rounded-[24px] hover:border-yellow-500/30 transition-all group animate-in fade-in duration-300">
@@ -358,11 +443,11 @@ const CartSheet: React.FC<Props> = ({ cart, products, zone, notes, onNotesChange
                           </div>
                           <div className="flex-1 min-w-0">
                             <p className="text-xs font-black text-white truncate">{item.name}</p>
-                            <p className="text-[10px] text-yellow-500 font-bold mt-0.5">{price}$</p>
+                            <p className="text-xs text-yellow-500 font-bold mt-0.5">{item.category === 'PIZZAS' ? `${sizeLabel(defaultSize)} · ` : ''}{price}$</p>
                           </div>
                           <button
                             onClick={() => onAddProduct(item, defaultSize)}
-                            className="p-2.5 bg-yellow-500/10 hover:bg-yellow-500 text-yellow-500 hover:text-black rounded-xl transition-all border border-yellow-500/20 hover:border-yellow-500 active:scale-95 flex-shrink-0"
+                            aria-label={`Adicionar ${item.name}`} className="min-w-[44px] min-h-[44px] flex items-center justify-center p-2.5 bg-yellow-500/10 hover:bg-yellow-500 text-yellow-500 hover:text-black rounded-xl transition-all border border-yellow-500/20 hover:border-yellow-500 active:scale-95 flex-shrink-0"
                           >
                             <Plus className="w-4 h-4" />
                           </button>
@@ -389,7 +474,7 @@ const CartSheet: React.FC<Props> = ({ cart, products, zone, notes, onNotesChange
           )}
         </div>
 
-        <div className="p-8 glass border-t border-white/10 space-y-6 rounded-t-[52px] shadow-2xl">
+        <div className="shrink-0 p-5 sm:p-8 glass border-t border-white/10 space-y-4 sm:space-y-6 rounded-t-[40px] sm:rounded-t-[52px] shadow-2xl">
           <div className="space-y-2">
             <div className="flex justify-between text-slate-500 text-[10px] font-black uppercase tracking-widest">
               <span>Subtotal</span>
@@ -397,7 +482,7 @@ const CartSheet: React.FC<Props> = ({ cart, products, zone, notes, onNotesChange
             </div>
             {boxesPrice > 0 && (
               <div className="flex justify-between text-slate-500 text-[10px] font-black uppercase tracking-widest">
-                <span>Embalagens ({cart.filter(i => i.needsBox).reduce((a,b) => a+b.quantity, 0)} Caixas)</span>
+                <span>Caixas ({boxCount} × {boxPrice}$)</span>
                 <span>{boxesPrice}$</span>
               </div>
             )}
@@ -417,6 +502,39 @@ const CartSheet: React.FC<Props> = ({ cart, products, zone, notes, onNotesChange
               </button>
             </div>
           </div>
+
+          {cart.length > 0 && onSelectZone && (
+            <div className={`space-y-3 p-4 rounded-3xl border ${showZoneError && !zoneOk ? 'bg-red-600/10 border-red-500/50' : 'bg-slate-950/40 border-slate-800'}`}>
+              <p className="text-xs font-black text-red-500 uppercase tracking-widest ml-1 flex items-center gap-2">
+                <MapPin className="w-3.5 h-3.5" /> Entrega ou retirada
+              </p>
+              <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Zona de entrega">
+                {[...zones.filter(z => z.id !== PICKUP_ZONE.id), PICKUP_ZONE].map(z => {
+                  const sel = zone?.id === z.id || (!!zone && zone.name === z.name);
+                  return (
+                    <button
+                      key={z.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={sel}
+                      onClick={() => { onSelectZone(z); setShowZoneError(false); }}
+                      className={`min-h-[48px] px-3 py-2 rounded-2xl border text-left transition-all active:scale-95 ${
+                        sel ? 'bg-red-600 border-red-500 text-white' : 'bg-slate-800/50 border-slate-700 text-slate-300 hover:border-slate-600'
+                      }`}
+                    >
+                      <span className="block text-xs font-black leading-tight">{z.id === PICKUP_ZONE.id ? 'Retirada na loja' : z.name}</span>
+                      <span className={`block text-xs font-bold mt-0.5 ${sel ? 'text-white/80' : 'text-slate-500'}`}>{z.price > 0 ? `+${z.price}$` : 'Grátis'}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              {showZoneError && !zoneOk && (
+                <p role="alert" className="text-xs font-bold text-red-400 ml-1">
+                  Escolha a zona de entrega ou a retirada na loja.
+                </p>
+              )}
+            </div>
+          )}
 
           <div className="space-y-3">
             <p className="text-[10px] font-black text-slate-600 uppercase tracking-[0.2em] ml-1">Forma de Pagamento</p>
@@ -471,30 +589,46 @@ const CartSheet: React.FC<Props> = ({ cart, products, zone, notes, onNotesChange
             </div>
           </div>
 
-          {!user && (
-            <div className="space-y-4 p-5 bg-slate-950/40 border border-slate-800 rounded-3xl mb-2">
-              <p className="text-[10px] font-black text-red-500 uppercase tracking-widest ml-1 flex items-center gap-2">
-                <UserIcon className="w-3 h-3" /> Dados para Entrega
+          {cart.length > 0 && (
+            <div className="space-y-3 p-5 bg-slate-950/40 border border-slate-800 rounded-3xl mb-2">
+              <p className="text-xs font-black text-red-500 uppercase tracking-widest ml-1 flex items-center gap-2">
+                <UserIcon className="w-3.5 h-3.5" /> {user ? 'Contacto para o pedido' : 'Dados para Entrega'}
               </p>
-              <div className="grid grid-cols-2 gap-3">
-                <input 
-                  type="text" 
-                  placeholder="Seu Nome"
-                  value={guestName}
-                  onChange={(e) => setGuestName(e.target.value)}
-                  className={`bg-slate-900 border ${showGuestError && !guestName ? 'border-red-600' : 'border-slate-800'} rounded-2xl px-4 py-3 text-xs text-white outline-none focus:border-red-600`}
-                />
-                <input 
-                  type="tel" 
-                  placeholder="WhatsApp"
-                  value={guestPhone}
-                  onChange={(e) => setGuestPhone(e.target.value)}
-                  className={`bg-slate-900 border ${showGuestError && !guestPhone ? 'border-red-600' : 'border-slate-800'} rounded-2xl px-4 py-3 text-xs text-white outline-none focus:border-red-600`}
-                />
+              {user && (
+                <p className="text-xs font-bold text-slate-300 ml-1 truncate">Cliente: {user.name}</p>
+              )}
+              <div className={`grid ${user ? 'grid-cols-1' : 'grid-cols-2'} gap-3`}>
+                {!user && (
+                  <input
+                    type="text"
+                    placeholder="Seu Nome"
+                    aria-label="Seu nome"
+                    autoComplete="name"
+                    value={guestName}
+                    onChange={(e) => setGuestName(e.target.value)}
+                    className={`min-h-[48px] bg-slate-900 border ${showGuestError && !nameOk ? 'border-red-600' : 'border-slate-800'} rounded-2xl px-4 py-3 text-sm text-white outline-none focus:border-red-600`}
+                  />
+                )}
+                {needsPhone && (
+                  <input
+                    type="tel"
+                    inputMode="tel"
+                    placeholder="WhatsApp (7 dígitos)"
+                    aria-label="Número de WhatsApp"
+                    autoComplete="tel"
+                    value={guestPhone}
+                    onChange={(e) => setGuestPhone(e.target.value)}
+                    className={`min-h-[48px] bg-slate-900 border ${showGuestError && !phoneOk ? 'border-red-600' : 'border-slate-800'} rounded-2xl px-4 py-3 text-sm text-white outline-none focus:border-red-600`}
+                  />
+                )}
               </div>
-              {showGuestError && (!guestName || !guestPhone) && (
-                <p className="text-[9px] font-bold text-red-500 uppercase tracking-widest ml-1 italic">
-                  * Por favor preencha seu nome e telefone
+              {showGuestError && (!nameOk || !phoneOk) && (
+                <p role="alert" className="text-xs font-bold text-red-400 ml-1">
+                  {!nameOk
+                    ? '* Escreva o seu nome (pelo menos 2 letras).'
+                    : !contactPhoneRaw.trim()
+                      ? '* Escreva o seu número de WhatsApp para a pizzaria poder contactar-lhe.'
+                      : '* O número de WhatsApp deve ter 7 dígitos (ex.: 991 23 45).'}
                 </p>
               )}
             </div>
@@ -502,18 +636,25 @@ const CartSheet: React.FC<Props> = ({ cart, products, zone, notes, onNotesChange
 
           <button
             onClick={handleFinalOrder}
-            disabled={cart.length === 0 || isBelowMin || vinti4Loading}
+            disabled={cart.length === 0 || isBelowMin || vinti4Loading || checking || !acceptingOrders}
             className={`w-full text-white font-black py-5 rounded-3xl flex items-center justify-center gap-3 transition-all active:scale-95 shadow-xl disabled:opacity-50 ${
               paymentMethod === 'VINTI4'
                 ? 'bg-red-600 hover:bg-red-500 shadow-red-900/20'
                 : 'bg-green-600 hover:bg-green-500 shadow-green-900/20'
             }`}
           >
-            {vinti4Loading ? (
+            {checking && !vinti4Loading ? (
+              <>
+                <span className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                A VERIFICAR O PEDIDO...
+              </>
+            ) : vinti4Loading ? (
               <>
                 <span className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
                 A PROCESSAR...
               </>
+            ) : !acceptingOrders ? (
+              <><AlertCircle className="w-6 h-6" /> De momento não estamos a receber pedidos</>
             ) : paymentMethod === 'VINTI4' ? (
               <><CreditCard className="w-6 h-6" /> {isBelowMin ? 'VALOR MÍNIMO NÃO ATINGIDO' : 'PAGAR COM VINTI4'}</>
             ) : (
