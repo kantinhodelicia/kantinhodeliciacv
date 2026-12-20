@@ -581,23 +581,24 @@ const App: React.FC = () => {
     const itemsDetail = cart.map(i => `${i.quantity}x ${i.name}`).join(', ');
     const newId = crypto.randomUUID();
     const timestamp = Date.now();
+    // O servidor (RPC) recalcula o total a partir dos preços da base e devolve o id/total oficiais.
+    let serverId = newId;
+    let serverTotal = Math.round(orderTotal);
+    let serverTs = timestamp;
 
     try {
-      const { error: orderError } = await supabase.from('web_orders').insert([{
-         id: newId,
-         customer_name: finalName,
-         customer_phone: finalPhone,
-         customer_email: firebaseUser?.email || null,
-         firebase_uid: firebaseUser?.uid || null,
-         items: cart,
-         items_detail: itemsDetail,
-         total: Math.round(orderTotal),
-         status: 'RECEBIDO',
-         zone_name: selectedZone?.name || 'Retirada',
-         payment_method: paymentMethod,
-         notes: orderNotes,
-         timestamp
-      }]);
+      const { data: rpcData, error: orderError } = await supabase.rpc('create_web_order', {
+        payload: {
+          customer_name: finalName,
+          customer_phone: finalPhone,
+          customer_email: firebaseUser?.email || null,
+          firebase_uid: firebaseUser?.uid || null,
+          items: cart,
+          zone_name: selectedZone?.name || 'Retirada',
+          payment_method: paymentMethod,
+          notes: orderNotes,
+        },
+      });
       if (orderError) {
         if (/LOJA_FECHADA/i.test(orderError.message || '')) {
           setAcceptingOrders(false);
@@ -608,6 +609,9 @@ const App: React.FC = () => {
         showToast('O pedido NÃO chegou ao servidor. O carrinho foi mantido, tente novamente.', 'error');
         return;
       }
+      serverId = (rpcData && (rpcData as any).id) || newId;
+      serverTotal = rpcData && typeof (rpcData as any).total === 'number' ? (rpcData as any).total : Math.round(orderTotal);
+      serverTs = (rpcData && (rpcData as any).timestamp) || timestamp;
     } catch (e) {
       console.error('Erro ao salvar pedido no Supabase', e);
       showToast('Sem ligação ao servidor. O carrinho foi mantido, tente novamente.', 'error');
@@ -619,9 +623,9 @@ const App: React.FC = () => {
     // (o servidor só deixa a equipa ler a tabela web_orders).
     try {
       const myOrder = {
-        id: newId,
-        timestamp,
-        total: Math.round(orderTotal),
+        id: serverId,
+        timestamp: serverTs,
+        total: serverTotal,
         itemsDetail,
         status: 'RECEBIDO' as const,
         paymentMethod,
