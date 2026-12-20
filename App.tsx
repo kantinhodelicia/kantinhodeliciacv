@@ -795,7 +795,7 @@ const App: React.FC = () => {
           ))}
         </div>
 
-        {activeTab === 'PIZZAS' && !halfMode && (
+        {activeTab === 'PIZZAS' && (
           <div className="relative bg-slate-900/30 backdrop-blur-xl p-1.5 rounded-[36px] border border-white/5 mb-14 overflow-hidden shadow-xl">
             {/* Sliding Indicator */}
             <div 
@@ -839,9 +839,8 @@ const App: React.FC = () => {
             <button
               onClick={() => { 
                 const newMode = !halfMode;
-                setHalfMode(newMode); 
-                setHalfSelection({}); 
-                if (newMode) setSelectedSize('MEDIO');
+                setHalfMode(newMode);
+                setHalfSelection({});
               }}
               className={`w-full py-6 rounded-[32px] border-2 border-dashed font-black uppercase tracking-[0.3em] text-[10px] transition-all ${halfMode ? 'border-red-500/50 text-red-500 bg-red-500/5' : 'border-slate-800 text-slate-500 hover:border-slate-600 hover:bg-slate-900/40'}`}
             >
