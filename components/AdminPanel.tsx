@@ -53,6 +53,7 @@ interface Props {
   ordersLoadedAt?: number | null;
   acceptingOrders?: boolean;
   onUpdateAcceptingOrders?: (v: boolean) => void;
+  initialView?: AdminView;
 }
 
 type AdminView = 'DASHBOARD' | 'PEDIDOS' | 'CARDÁPIO' | 'STUDIO' | 'OPERACOES';
@@ -106,11 +107,11 @@ const AdminPanel: React.FC<Props> = ({
   onUpdateProducts, onUpdateCategories, onUpdateZones, onUpdateSales, 
   onUpdateHeaderBg, onUpdateStreamUrl, onUpdateScheduledStartTime, onUpdateBoxPrice, onUpdateMinOrder, onClose,
   ordersLoading, ordersError, onReloadOrders, onRefreshOrders, ordersExpired, ordersLoadedAt,
-  acceptingOrders: acceptingOrdersProp, onUpdateAcceptingOrders
+  acceptingOrders: acceptingOrdersProp, onUpdateAcceptingOrders, initialView
 }) => {
   const reloadOrders = onReloadOrders ?? onRefreshOrders;
   const ordersErrorMsg = ordersError ? ordersErrorPt(ordersError, ordersExpired) : null;
-  const [activeView, setActiveView] = useState<AdminView>('DASHBOARD');
+  const [activeView, setActiveView] = useState<AdminView>(initialView ?? 'DASHBOARD');
   const [adminToast, setAdminToast] = useState<{ message: string, type: 'success' | 'error' | 'info' | 'alert' } | null>(null);
   const [isSoundEnabled, setIsSoundEnabled] = useState(true);
   
@@ -165,7 +166,7 @@ const AdminPanel: React.FC<Props> = ({
   }, []);
 
   // admin_update_settings exige todos os campos: lê as definições atuais e reenvia, mudando só os extras.
-  const saveSettings = async (extra: { box_fee_cve?: number; min_order_cve?: number; accepting_orders?: boolean }): Promise<string | null> => {
+  const saveSettings = async (extra: { box_fee_cve?: number; min_order_cve?: number; accepting_orders?: boolean; fiscal_name?: string; nif?: string; fiscal_address?: string; fiscal_phone?: string }): Promise<string | null> => {
     const { data: s, error: readError } = await supabase.from('restaurant_settings').select('*').eq('id', 1).single();
     if (readError || !s) return `Não foi possível ler as definições: ${readError ? translateError(readError.message) : 'sem dados'}`;
     const { error } = await supabase.rpc('admin_update_settings', {
@@ -185,6 +186,37 @@ const AdminPanel: React.FC<Props> = ({
       }
     });
     return error ? translateError(error.message) : null;
+  };
+
+  // Dados fiscais (fatura) — guardados no servidor.
+  const [fiscal, setFiscal] = useState({ fiscal_name: '', nif: '', fiscal_address: '', fiscal_phone: '' });
+  const [fiscalLoaded, setFiscalLoaded] = useState(false);
+  const [savingFiscal, setSavingFiscal] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    supabase.from('restaurant_settings').select('fiscal_name,nif,fiscal_address,fiscal_phone').eq('id', 1).single().then(({ data }) => {
+      if (cancelled || !data) return;
+      setFiscal({
+        fiscal_name: (data as any).fiscal_name || '',
+        nif: (data as any).nif || '',
+        fiscal_address: (data as any).fiscal_address || '',
+        fiscal_phone: (data as any).fiscal_phone || '',
+      });
+      setFiscalLoaded(true);
+    });
+    return () => { cancelled = true; };
+  }, []);
+  const handleSaveFiscal = async () => {
+    if (savingFiscal) return;
+    setSavingFiscal(true);
+    const err = await saveSettings({
+      fiscal_name: fiscal.fiscal_name.trim(),
+      nif: fiscal.nif.trim(),
+      fiscal_address: fiscal.fiscal_address.trim(),
+      fiscal_phone: fiscal.fiscal_phone.trim(),
+    });
+    setSavingFiscal(false);
+    showAdminToast(err ? `Não foi possível guardar: ${err}` : 'Dados fiscais guardados', err ? 'error' : 'success');
   };
 
   const setAccepting = async (next: boolean) => {
@@ -882,6 +914,39 @@ const AdminPanel: React.FC<Props> = ({
                       </div>
                       <span className="px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-900 text-[9px] font-black uppercase tracking-widest text-slate-400 whitespace-nowrap">Em breve</span>
                    </div>
+                </div>
+
+                {/* Dados Fiscais (fatura) */}
+                <div className="bg-slate-900/40 border border-slate-800 rounded-[32px] md:rounded-[48px] p-6 md:p-10 space-y-6">
+                   <div className="flex items-center gap-4">
+                      <Receipt className="w-6 h-6 text-amber-500" />
+                      <h3 className="text-2xl font-black uppercase tracking-tight text-white italic">Dados <span className="text-amber-500">Fiscais</span></h3>
+                   </div>
+                   <p className="text-[11px] font-bold text-slate-400 leading-relaxed">Aparecem na fatura. O <span className="text-amber-400">NIF é obrigatório</span> para emitir faturas. IVA 15% já incluído nos preços.</p>
+                   {fiscalLoaded && !fiscal.nif.trim() && (
+                     <div className="flex items-center gap-2 bg-amber-500/10 border border-amber-500/30 rounded-2xl px-4 py-3 text-amber-300 text-[11px] font-black uppercase tracking-widest"><AlertCircle className="w-4 h-4 flex-shrink-0" /> Sem NIF não é possível emitir faturas</div>
+                   )}
+                   <div className="grid grid-cols-1 gap-4">
+                      <label className="block space-y-1.5">
+                        <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Nome fiscal</span>
+                        <input value={fiscal.fiscal_name} onChange={e => setFiscal(f => ({ ...f, fiscal_name: e.target.value }))} placeholder="Pizzaria Kantinho Delícia" className="w-full bg-slate-950 border border-slate-800 rounded-2xl p-4 text-sm font-bold text-white outline-none focus:border-amber-600" />
+                      </label>
+                      <label className="block space-y-1.5">
+                        <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">NIF</span>
+                        <input value={fiscal.nif} onChange={e => setFiscal(f => ({ ...f, nif: e.target.value }))} inputMode="numeric" placeholder="Ex.: 251234567" className="w-full bg-slate-950 border border-slate-800 rounded-2xl p-4 text-sm font-bold text-white outline-none focus:border-amber-600" />
+                      </label>
+                      <label className="block space-y-1.5">
+                        <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Morada</span>
+                        <input value={fiscal.fiscal_address} onChange={e => setFiscal(f => ({ ...f, fiscal_address: e.target.value }))} placeholder="Palmarejo, Praia" className="w-full bg-slate-950 border border-slate-800 rounded-2xl p-4 text-sm font-bold text-white outline-none focus:border-amber-600" />
+                      </label>
+                      <label className="block space-y-1.5">
+                        <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Telefone</span>
+                        <input value={fiscal.fiscal_phone} onChange={e => setFiscal(f => ({ ...f, fiscal_phone: e.target.value }))} inputMode="tel" placeholder="9352262" className="w-full bg-slate-950 border border-slate-800 rounded-2xl p-4 text-sm font-bold text-white outline-none focus:border-amber-600" />
+                      </label>
+                   </div>
+                   <button onClick={handleSaveFiscal} disabled={savingFiscal} className="w-full bg-amber-600 hover:bg-amber-500 disabled:bg-slate-800 disabled:text-slate-500 text-black px-8 py-4 rounded-[20px] font-black text-[11px] uppercase tracking-widest flex justify-center items-center gap-3 transition-all">
+                      <Save className="w-4 h-4" /> {savingFiscal ? 'A guardar…' : 'Guardar dados fiscais'}
+                   </button>
                 </div>
 
                 {/* Sistema e Status */}

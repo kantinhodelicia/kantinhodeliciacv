@@ -475,6 +475,19 @@ const App: React.FC = () => {
     return () => { supabase.removeChannel(channel); };
   }, [isAdminOpen, loadOrders]);
 
+  // Modo kiosk (?kiosk=1): assim que houver sessão de admin, abre o painel direto em
+  // Pedidos com a auto-impressão ligada. Serve para o arranque automático do PC.
+  const isKiosk = new URLSearchParams(window.location.search).get('kiosk') === '1';
+  const kioskTriedRef = React.useRef(false);
+  useEffect(() => {
+    if (!isKiosk || kioskTriedRef.current) return;
+    if (authUser?.isAdmin) {
+      kioskTriedRef.current = true;
+      try { localStorage.setItem('kd_autoprint', '1'); } catch { /* ignore */ }
+      handleAdminAccess();
+    }
+  }, [isKiosk, authUser?.isAdmin, handleAdminAccess]);
+
   // Ao fechar o painel, limpa dados de clientes da memória.
   const handleCloseAdmin = useCallback(() => {
     setIsAdminOpen(false);
@@ -1031,6 +1044,7 @@ const App: React.FC = () => {
           onUpdateBoxPrice={setBoxPrice}
           onUpdateMinOrder={setMinOrder}
           onClose={handleCloseAdmin}
+          initialView={isKiosk ? 'PEDIDOS' : undefined}
           {...adminExtraProps}
         />
       )}
