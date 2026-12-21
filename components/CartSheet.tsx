@@ -17,6 +17,7 @@ interface Props {
   onUpdateQty: (uid: string, delta: number) => void;
   onRemove: (uid: string) => void;
   onToggleExtra: (uid: string, extra: Extra) => void;
+  onToggleBox: (uid: string) => void;
   clearCart: () => void;
   user: User | null;
   onOrderComplete?: (total: number, paymentMethod: PaymentMethod, guestData?: { name: string, phone: string }) => void;
@@ -34,7 +35,7 @@ interface Props {
   onBeforeSend?: () => Promise<{ ok: boolean; total: number; messages: string[] }>;
 }
 
-const CartSheet: React.FC<Props> = ({ cart, products, zone, notes, onNotesChange, onClose, onUpdateQty, onRemove, onToggleExtra, clearCart, user, onOrderComplete, boxPrice = 100, minOrder = DEFAULT_MIN_ORDER_CVE, acceptingOrders = true, onAddProduct, notices = [], onDismissNotices, onBeforeSend, zones = [], onSelectZone }) => {
+const CartSheet: React.FC<Props> = ({ cart, products, zone, notes, onNotesChange, onClose, onUpdateQty, onRemove, onToggleExtra, onToggleBox, clearCart, user, onOrderComplete, boxPrice = 100, minOrder = DEFAULT_MIN_ORDER_CVE, acceptingOrders = true, onAddProduct, notices = [], onDismissNotices, onBeforeSend, zones = [], onSelectZone }) => {
   const [expandedExtras, setExpandedExtras] = useState<Set<string>>(new Set());
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('DINHEIRO');
   // Dados de contacto ficam guardados no aparelho para o próximo pedido (o carrinho desmonta ao fechar).
@@ -100,19 +101,21 @@ const CartSheet: React.FC<Props> = ({ cart, products, zone, notes, onNotesChange
     const date = new Date().toLocaleDateString('pt-PT');
     const time = new Date().toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit' });
 
-    const itemsHtml = cart.map(item => `
+    const itemsHtml = cart.map(item => {
+      const qty = item.quantity;
+      const subs = [
+        ...item.extras.map(e => `+ ${esc(e.name)} ${e.price * qty}$`),
+        ...(item.needsBox ? [`+ Caixa ${boxPrice * qty}$`] : []),
+      ];
+      return `
       <div style="margin-bottom: 6px; border-bottom: 1px dotted #000; padding-bottom: 3px;">
         <div style="display: flex; justify-content: space-between; font-size: 13px; font-weight: bold;">
-          <span>${esc(item.quantity)}x ${esc(item.name)} (${esc(item.size)})</span>
-          <span>${(item.price + item.extras.reduce((s, e) => s + e.price, 0)) * item.quantity}$</span>
+          <span>${esc(qty)}x ${esc(item.name)} (${esc(item.size)})</span>
+          <span>${item.price * qty}$</span>
         </div>
-        ${item.extras.length > 0 ? `
-          <div style="font-size: 11px; margin-left: 10px;">
-            ${item.extras.map(e => `+ ${esc(e.name)}`).join(', ')}
-          </div>
-        ` : ''}
-      </div>
-    `).join('');
+        ${subs.length > 0 ? `<div style="font-size: 11px; margin-left: 10px;">${subs.join('<br>')}</div>` : ''}
+      </div>`;
+    }).join('');
 
     printArea.innerHTML = `
       <div style="font-family: 'Courier New', Courier, monospace; color: black; line-height: 1.2; width: 100%; max-width: 80mm;">
@@ -181,11 +184,15 @@ const CartSheet: React.FC<Props> = ({ cart, products, zone, notes, onNotesChange
     msg += `--------------------------------\n\n`;
     
     cart.forEach(item => {
-      msg += `✅ *${item.quantity}x ${item.name}*${item.size && item.size !== 'UN' ? ` (${sizeLabel(item.size)})` : ''}\n`;
-      if (item.extras.length > 0) {
-        msg += `  └ _Extras: ${item.extras.map(e => e.name).join(', ')}_\n`;
+      msg += `✅ *${item.quantity}x ${item.name}*${item.size && item.size !== 'UN' ? ` (${sizeLabel(item.size)})` : ''} — ${item.price * item.quantity}$\n`;
+      item.extras.forEach(e => {
+        msg += `  └ _+ ${e.name}: ${e.price * item.quantity}$_\n`;
+      });
+      if (item.needsBox) {
+        msg += `  └ _+ Caixa: ${boxPrice * item.quantity}$_\n`;
       }
-      msg += `  💰 Valor: ${(item.price + item.extras.reduce((s,e) => s+e.price, 0)) * item.quantity}$\n\n`;
+      const itemTotal = (item.price + item.extras.reduce((s,e) => s+e.price, 0) + (item.needsBox ? boxPrice : 0)) * item.quantity;
+      msg += `  💰 Total: ${itemTotal}$\n\n`;
     });
 
     if (notes.trim()) {
@@ -359,33 +366,21 @@ const CartSheet: React.FC<Props> = ({ cart, products, zone, notes, onNotesChange
               <p className="text-[10px] font-black text-slate-600 uppercase tracking-[0.2em] ml-2">Itens do Pedido</p>
               {cart.map((item) => {
                 const itemExtrasTotal = item.extras.reduce((sum, e) => sum + e.price, 0);
-                const unitPrice = item.price + itemExtrasTotal;
+                const boxUnit = item.needsBox ? boxPrice : 0;
+                const unitPrice = item.price + itemExtrasTotal + boxUnit;
                 const isExpanded = expandedExtras.has(item.uniqueId);
-                
+                const canCustomize = item.size !== 'UN'; // pizzas/calzones: têm caixa e extras; bebidas não
+
                 return (
                   <div key={item.uniqueId} className="glass border border-white/5 rounded-[36px] p-6 hover:bg-white/5 transition-all duration-500 group/item">
-                    <div className="flex justify-between items-start mb-4">
+                    <div className="flex justify-between items-start mb-3">
                       <div className="flex-1">
-                        <div className="flex items-center gap-2 mb-1">
+                        <div className="flex items-center gap-2">
                           <h3 className="font-black text-lg text-slate-100 leading-tight">{item.name}</h3>
                           <span className="bg-red-600/10 text-red-500 text-[9px] font-black px-2 py-0.5 rounded-lg border border-red-500/10 uppercase">{sizeLabel(item.size)}</span>
-                          {item.needsBox && (
-                            <span className="text-slate-500 flex items-center gap-1" title={`Requer Caixa (+${boxPrice}$)`}>
-                              <Package className="w-3.5 h-3.5" />
-                            </span>
-                          )}
                         </div>
-                        {item.extras.length > 0 && (
-                          <button 
-                            onClick={() => toggleExtrasVisibility(item.uniqueId)}
-                            className="flex items-center gap-1.5 text-[9px] font-black text-blue-500 uppercase tracking-widest mt-1"
-                          >
-                            {isExpanded ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
-                            {item.extras.length} extras adicionados
-                          </button>
-                        )}
                       </div>
-                      <button 
+                      <button
                         onClick={() => onRemove(item.uniqueId)}
                         aria-label={`Remover ${item.name}`}
                         className="min-w-[44px] min-h-[44px] flex items-center justify-center text-slate-600 hover:text-red-500 hover:bg-red-500/10 rounded-2xl transition-all"
@@ -394,16 +389,54 @@ const CartSheet: React.FC<Props> = ({ cart, products, zone, notes, onNotesChange
                       </button>
                     </div>
 
-                    {isExpanded && item.extras.length > 0 && (
-                      <div className="mb-4 space-y-2 p-3 bg-black/20 rounded-2xl border border-white/5 animate-in slide-in-from-top-1">
-                        {item.extras.map((extra, idx) => (
-                          <div key={idx} className="flex justify-between items-center text-[10px] font-bold text-slate-400">
-                            <span>+ {extra.name}</span>
-                            <span>{extra.price}$</span>
-                          </div>
-                        ))}
+                    {/* Caixa (opcional) + botão de extras — só pizzas/calzones */}
+                    {canCustomize && (
+                      <div className="flex flex-wrap items-center gap-2 mb-3">
+                        <button
+                          onClick={() => onToggleBox(item.uniqueId)}
+                          aria-pressed={item.needsBox}
+                          className={`flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider px-3 py-2 rounded-xl border transition-all ${item.needsBox ? 'bg-red-600/15 border-red-500/40 text-red-300' : 'bg-slate-800/40 border-slate-700 text-slate-500'}`}
+                        >
+                          <Package className="w-3.5 h-3.5" /> Caixa +{boxPrice}$ {item.needsBox && <CheckCircle2 className="w-3.5 h-3.5" />}
+                        </button>
+                        <button
+                          onClick={() => toggleExtrasVisibility(item.uniqueId)}
+                          className={`flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider px-3 py-2 rounded-xl border transition-all ${isExpanded ? 'bg-blue-600/15 border-blue-500/40 text-blue-300' : 'bg-slate-800/40 border-slate-700 text-slate-400'}`}
+                        >
+                          {isExpanded ? <ChevronUp className="w-3 h-3" /> : <PlusCircle className="w-3.5 h-3.5" />}
+                          Extras{item.extras.length > 0 ? ` (${item.extras.length})` : ''}
+                        </button>
                       </div>
                     )}
+
+                    {/* Catálogo de extras para escolher */}
+                    {isExpanded && canCustomize && (
+                      <div className="mb-3 space-y-1.5 p-3 bg-black/20 rounded-2xl border border-white/5 animate-in slide-in-from-top-1">
+                        <p className="text-[9px] font-black text-slate-500 uppercase tracking-widest mb-1">Escolhe os extras</p>
+                        {EXTRAS.map((ex) => {
+                          const on = item.extras.some(e => e.name === ex.name);
+                          return (
+                            <button
+                              key={ex.name}
+                              onClick={() => onToggleExtra(item.uniqueId, ex)}
+                              className={`w-full flex justify-between items-center text-[11px] font-bold px-3 py-2 rounded-xl border transition-all ${on ? 'bg-green-600/15 border-green-500/40 text-green-300' : 'bg-slate-900/40 border-slate-800 text-slate-400 hover:border-slate-600'}`}
+                            >
+                              <span className="flex items-center gap-1.5">{on ? <CheckCircle2 className="w-3.5 h-3.5" /> : <PlusCircle className="w-3.5 h-3.5" />} {ex.name}</span>
+                              <span>+{ex.price}$</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {/* Resumo do item: base, caixa e extras em linhas separadas */}
+                    <div className="mb-3 space-y-0.5 text-[11px] text-slate-400 font-medium">
+                      <div className="flex justify-between"><span>{item.name} ({sizeLabel(item.size)})</span><span>{item.price}$</span></div>
+                      {item.needsBox && <div className="flex justify-between"><span>+ Caixa</span><span>{boxPrice}$</span></div>}
+                      {item.extras.map((extra, idx) => (
+                        <div key={idx} className="flex justify-between"><span>+ {extra.name}</span><span>{extra.price}$</span></div>
+                      ))}
+                    </div>
 
                     <div className="flex items-center justify-between">
                       <div className="flex items-center bg-slate-950/40 rounded-2xl p-1 border border-slate-800/50">
@@ -574,17 +607,6 @@ const CartSheet: React.FC<Props> = ({ cart, products, zone, notes, onNotesChange
                   <span className="text-[11px] font-black uppercase tracking-wider">vinti4 · Pagamento Online</span>
                 </div>
                 <span className="text-[9px] opacity-60 uppercase tracking-widest">SISP EasyLink</span>
-              </button>
-              <button
-                onClick={() => setPaymentMethod('USDT')}
-                className={`p-4 rounded-2xl flex flex-col items-center gap-2 transition-all border ${
-                  paymentMethod === 'USDT'
-                    ? 'bg-yellow-600/20 border-yellow-500 text-yellow-400'
-                    : 'bg-slate-800/50 border-slate-700 text-slate-400 hover:border-slate-600'
-                }`}
-              >
-                <Bitcoin className="w-6 h-6" />
-                <span className="text-[10px] font-black uppercase tracking-wider">USDT</span>
               </button>
             </div>
           </div>

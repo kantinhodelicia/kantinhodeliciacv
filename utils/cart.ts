@@ -97,7 +97,7 @@ export const revalidateCart = (cart: CartItem[], products: Product[]): Revalidat
       } else if (name !== item.name) {
         changed = true;
       }
-      next.push({ ...item, price, name, leftHalf: left, rightHalf: right, needsBox: true });
+      next.push({ ...item, price, name, leftHalf: left, rightHalf: right, needsBox: item.needsBox });
       continue;
     }
 
@@ -133,7 +133,8 @@ export const revalidateCart = (cart: CartItem[], products: Product[]): Revalidat
       name: product.name,
       price,
       size,
-      needsBox: product.category === 'PIZZAS',
+      // Só pizzas podem ter caixa; preserva a escolha do cliente (pode ter desmarcado).
+      needsBox: product.category === 'PIZZAS' ? item.needsBox : false,
     });
   }
 

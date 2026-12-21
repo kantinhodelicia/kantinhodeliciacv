@@ -142,10 +142,14 @@ const AdminOrders: React.FC<Props> = ({ sales, onChangeStatus, soundEnabled = tr
   const setPaper = (v: Paper) => { setPaperState(v); localStorage.setItem('kd_paper', v); };
   const setCustomMm = (n: number) => { const v = Math.min(210, Math.max(40, Math.round(n) || 58)); setCustomMmState(v); localStorage.setItem('kd_paper_mm', String(v)); };
   const [notice, setNotice] = useState<string | null>(null);
+  const [autoPrint, setAutoPrintState] = useState<boolean>(() => localStorage.getItem('kd_autoprint') === '1');
+  const setAutoPrint = (v: boolean) => { setAutoPrintState(v); localStorage.setItem('kd_autoprint', v ? '1' : '0'); };
 
   const seenRef = useRef<Set<string> | null>(null);
   const soundRef = useRef(soundEnabled);
   soundRef.current = soundEnabled;
+  const autoPrintRef = useRef(autoPrint);
+  autoPrintRef.current = autoPrint;
 
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 30000);
@@ -172,6 +176,10 @@ const AdminOrders: React.FC<Props> = ({ sales, onChangeStatus, soundEnabled = tr
       if (soundRef.current) {
         playBeep();
         try { navigator.vibrate?.([200, 100, 200]); } catch { /* ignore */ }
+      }
+      // Auto-impressão: imprime cada pedido novo (silencioso no Chrome em modo quiosque).
+      if (autoPrintRef.current) {
+        fresh.forEach((s, i) => setTimeout(() => autoPrintTicket(s), i * 1500));
       }
     }
   }, [sales, loading]);
@@ -258,22 +266,21 @@ const AdminOrders: React.FC<Props> = ({ sales, onChangeStatus, soundEnabled = tr
     setTimeout(() => URL.revokeObjectURL(url), 2000);
   };
 
-  const printTicket = (s: SaleRecord) => {
-    const w = window.open('', '_blank', 'width=420,height=640');
-    if (!w) { flash('O browser bloqueou a janela de impressão. Permita pop-ups para este site.'); return; }
-    const itemsSubtotal = (s.items || []).reduce((acc, it) => {
-      const ex = (it.extras || []).reduce((e, x) => e + (Number(x.price) || 0), 0);
-      return acc + ((Number(it.price) || 0) + ex) * (it.quantity || 1);
-    }, 0);
-    const extrasEntrega = Math.max(0, (Number(s.total) || 0) - itemsSubtotal);
+  const buildTicketHtml = (s: SaleRecord, autoScript: boolean): string => {
+    const BOX_FEE = 100; // taxa de caixa atual (igual à do carrinho)
+    const itemsBase = (s.items || []).reduce((acc, it) => acc + (Number(it.price) || 0) * (it.quantity || 1), 0);
+    const extrasTotal = (s.items || []).reduce((acc, it) =>
+      acc + (it.extras || []).reduce((e, x) => e + (Number(x.price) || 0), 0) * (it.quantity || 1), 0);
+    const boxCount = (s.items || []).reduce((acc, it) => acc + (it.needsBox ? (it.quantity || 1) : 0), 0);
+    const boxesPrice = boxCount * BOX_FEE;
+    const delivery = Math.max(0, (Number(s.total) || 0) - itemsBase - extrasTotal - boxesPrice);
     const items = s.items && s.items.length > 0
       ? s.items.map(it => {
-          const ex = (it.extras || []).reduce((e, x) => e + (Number(x.price) || 0), 0);
           const qty = it.quantity || 1;
-          const unit = (Number(it.price) || 0) + ex;
+          const base = Number(it.price) || 0;
           const sz = it.size && it.size !== 'UN' ? ` (${esc(it.size)})` : '';
-          const subs = `${it.extras?.length ? `<div class="sub">+ ${esc(it.extras.map(e => e.name).join(', '))}</div>` : ''}${it.needsBox ? '<div class="sub">com caixa</div>' : ''}${qty > 1 ? `<div class="sub">${esc(money(unit))} x${qty}</div>` : ''}`;
-          return `<div class="line"><span class="nm"><b>${qty}x</b> ${esc(itemLabel(it))}${sz}</span><span class="pr">${esc(money(unit * qty))}</span></div>${subs}`;
+          const subs = `${(it.extras || []).map(x => `<div class="sline"><span class="n">+ ${esc(x.name)}</span><span>${esc(money((Number(x.price) || 0) * qty))}</span></div>`).join('')}${it.needsBox ? `<div class="sline"><span class="n">+ Caixa</span><span>${esc(money(BOX_FEE * qty))}</span></div>` : ''}`;
+          return `<div class="line"><span class="nm"><b>${qty}x</b> ${esc(itemLabel(it))}${sz}</span><span class="pr">${esc(money(base * qty))}</span></div>${subs}`;
         }).join('')
       : `<div class="it">${esc(s.itemsDetail || 'Sem detalhe dos itens')}</div>`;
     const dest = isPickup(s) ? 'RETIRADA' : `ENTREGA: ${s.zoneName}`;
@@ -285,7 +292,7 @@ const AdminOrders: React.FC<Props> = ({ sales, onChangeStatus, soundEnabled = tr
     const pageRule = isSheet ? `size:${paper};margin:12mm` : `size:${rollMm}mm auto;margin:0`;
     const bodyWidth = isSheet ? (paper === 'A4' ? '120mm' : '100mm') : `${printMm}mm`;
     const fontPx = isSheet ? 14 : printMm <= 50 ? 11 : 13;
-    w.document.write(`<!doctype html><html lang="pt"><head><meta charset="utf-8"><title>Fatura ${esc(shortId(s.id))}</title><style>
+    return `<!doctype html><html lang="pt"><head><meta charset="utf-8"><title>Fatura ${esc(shortId(s.id))}</title><style>
 @page{${pageRule}}
 *{box-sizing:border-box}
 body{font-family:'Courier New',monospace;font-size:${fontPx}px;color:#000;margin:0 auto;width:${bodyWidth};padding:2mm 2mm}
@@ -293,6 +300,7 @@ h1{font-size:1.25em;text-align:center;margin:0 0 4px}
 .c{text-align:center}.hr{border-top:1px dashed #000;margin:6px 0}
 .it{margin:3px 0;word-break:break-word}.sub{font-size:.9em;padding-left:10px}
 .line{display:flex;justify-content:space-between;gap:4px;margin:3px 0}.line .nm{flex:1;word-break:break-word}.line .pr{white-space:nowrap;font-weight:bold}
+.sline{display:flex;justify-content:space-between;gap:4px;font-size:.9em;margin:1px 0}.sline .n{flex:1;padding-left:10px;word-break:break-word}
 .row{display:flex;justify-content:space-between;gap:6px}.tot{font-size:1.3em;font-weight:bold}
 .obs{border:1px solid #000;padding:3px;margin-top:4px;word-break:break-word}
 .b{word-break:break-word}
@@ -310,8 +318,9 @@ ${digits(s.customerPhone) ? `<div>${esc(s.customerPhone || '')}</div>` : ''}
 ${items}
 ${s.notes ? `<div class="obs"><b>OBS:</b> ${esc(s.notes)}</div>` : ''}
 <div class="hr"></div>
-<div class="row"><span>Subtotal</span><span>${esc(money(itemsSubtotal))}</span></div>
-${extrasEntrega > 0 ? `<div class="row"><span>Caixas / entrega</span><span>${esc(money(extrasEntrega))}</span></div>` : ''}
+<div class="row"><span>Subtotal</span><span>${esc(money(itemsBase + extrasTotal))}</span></div>
+${boxCount > 0 ? `<div class="row"><span>Caixas (${boxCount})</span><span>${esc(money(boxesPrice))}</span></div>` : ''}
+${delivery > 0 ? `<div class="row"><span>Entrega</span><span>${esc(money(delivery))}</span></div>` : ''}
 <div class="row tot"><span>TOTAL</span><span>${esc(money(s.total))}</span></div>
 <div class="row"><span>Pagamento</span><span>${esc(s.paymentMethod || 'DINHEIRO')}</span></div>
 <div class="hr"></div>
@@ -321,9 +330,28 @@ ${extrasEntrega > 0 ? `<div class="row"><span>Caixas / entrega</span><span>${esc
 <div class="hr"></div>
 <div class="c">Obrigado pela preferência!</div>
 <div class="c" style="font-size:.8em;margin-top:4px">Documento sem valor fiscal</div>
-<script>window.onload=function(){setTimeout(function(){window.focus();window.print();},150)}<\/script>
-</body></html>`);
+${autoScript ? '<script>window.onload=function(){setTimeout(function(){window.focus();window.print();},150)}<\/script>' : ''}
+</body></html>`;
+  };
+
+  const printTicket = (s: SaleRecord) => {
+    const w = window.open('', '_blank', 'width=420,height=640');
+    if (!w) { flash('O browser bloqueou a janela de impressão. Permita pop-ups para este site.'); return; }
+    w.document.write(buildTicketHtml(s, true));
     w.document.close();
+  };
+
+  // Impressão automática silenciosa (Chrome em modo quiosque): imprime o talão num iframe oculto, sem abrir janela.
+  const autoPrintTicket = (s: SaleRecord) => {
+    const iframe = document.createElement('iframe');
+    iframe.setAttribute('aria-hidden', 'true');
+    iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;';
+    iframe.onload = () => {
+      try { iframe.contentWindow?.focus(); iframe.contentWindow?.print(); } catch { /* ignore */ }
+      setTimeout(() => { try { iframe.remove(); } catch { /* ignore */ } }, 10000);
+    };
+    iframe.srcdoc = buildTicketHtml(s, false);
+    document.body.appendChild(iframe);
   };
 
   // ---- Fatura fiscal (emitida pelo servidor, só admin) ----
@@ -542,6 +570,26 @@ td.q{width:36px;text-align:center;font-weight:bold}td.v,th.v{text-align:right;wh
             <input type="number" inputMode="numeric" min={40} max={210} value={customMm} onChange={(e) => setCustomMm(Number(e.target.value))} className="w-20 min-h-[44px] bg-slate-900 border border-slate-800 rounded-xl px-3 text-base text-white outline-none focus:border-red-600" aria-label="Largura do papel em milímetros" />
             mm
           </label>
+        )}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-3 text-xs">
+        <button
+          onClick={() => setAutoPrint(!autoPrint)}
+          className={`${tapBtn} px-4 rounded-xl border font-bold uppercase tracking-widest flex items-center gap-2 ${autoPrint ? 'bg-green-600/20 border-green-500/50 text-green-300' : 'bg-slate-900 border-slate-800 text-slate-400'}`}
+        >
+          <Printer className="w-4 h-4" /> Auto-impressão {autoPrint ? 'LIGADA' : 'desligada'}
+        </button>
+        {list.length > 0 && (
+          <button
+            onClick={() => autoPrintTicket(list[0])}
+            className={`${tapBtn} px-4 rounded-xl border font-bold uppercase tracking-widest bg-slate-900 border-slate-800 text-slate-300`}
+          >
+            Testar impressão
+          </button>
+        )}
+        {autoPrint && (
+          <span className="text-[11px] text-slate-500 normal-case tracking-normal font-medium">Imprime cada pedido novo. No Chrome em modo quiosque sai sem janela nem clique.</span>
         )}
       </div>
 

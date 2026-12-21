@@ -461,6 +461,20 @@ const App: React.FC = () => {
     };
   }, [isAdminOpen, loadOrders]);
 
+  // Tempo real: assim que entra um pedido novo (INSERT em web_orders), recarrega a lista
+  // na hora — mais fiável/rápido que a sondagem de 15 s, e funciona com a janela minimizada.
+  // A sondagem acima fica como reforço caso a ligação em tempo real caia.
+  useEffect(() => {
+    if (!isAdminOpen) return;
+    const channel = supabase
+      .channel('web_orders_inserts')
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'web_orders' }, () => {
+        loadOrders();
+      })
+      .subscribe();
+    return () => { supabase.removeChannel(channel); };
+  }, [isAdminOpen, loadOrders]);
+
   // Ao fechar o painel, limpa dados de clientes da memória.
   const handleCloseAdmin = useCallback(() => {
     setIsAdminOpen(false);
@@ -725,6 +739,25 @@ const App: React.FC = () => {
     showToast('Item removido', 'info');
   };
 
+  // Liga/desliga a caixa (embalagem) de um item do carrinho.
+  const toggleBox = (uniqueId: string) => {
+    setCart(prev => prev.map(item =>
+      item.uniqueId === uniqueId ? { ...item, needsBox: !item.needsBox } : item
+    ));
+  };
+
+  // Adiciona ou remove um extra (por nome) de um item do carrinho.
+  const toggleExtra = (uniqueId: string, extra: Extra) => {
+    setCart(prev => prev.map(item => {
+      if (item.uniqueId !== uniqueId) return item;
+      const has = item.extras.some(e => e.name === extra.name);
+      const extras = has
+        ? item.extras.filter(e => e.name !== extra.name)
+        : [...item.extras, extra];
+      return { ...item, extras };
+    }));
+  };
+
   // Aceita lista ou updater funcional (evita stale closure em atualizações concorrentes).
   const handleUpdateSales = (updated: SaleRecord[] | ((prev: SaleRecord[]) => SaleRecord[])) => {
     setSales(updated);
@@ -902,18 +935,21 @@ const App: React.FC = () => {
         )}
       </main>
 
-      {/* Floating Bottom Navigation */}
-      <div className="fixed bottom-0 left-0 right-0 bg-slate-950/60 backdrop-blur-2xl border-t border-white/5 p-5 z-50">
-        <div className="max-w-4xl mx-auto flex items-center justify-between gap-5">
-          <button onClick={() => setIsGameOpen(true)} className="p-4 bg-slate-900 border border-slate-800 rounded-[24px] text-slate-400 hover:text-white transition-all shadow-xl active:scale-95">
-            <Gamepad2 className="w-7 h-7" />
+      {/* Carrinho flutuante compacto */}
+      <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-50">
+        <div className="flex items-center gap-2 bg-slate-950/70 backdrop-blur-2xl border border-white/10 rounded-full p-2 shadow-2xl shadow-black/40">
+          <button onClick={() => setIsGameOpen(true)} aria-label="Abrir jogo" className="p-3 rounded-full text-slate-400 hover:text-white hover:bg-white/5 transition-all active:scale-95">
+            <Gamepad2 className="w-5 h-5" />
           </button>
-          <button onClick={() => setIsCartOpen(true)} className="flex-1 bg-red-600 hover:bg-red-500 py-5 rounded-[28px] flex items-center justify-center gap-4 shadow-2xl shadow-red-900/40 group active:scale-[0.98] transition-all">
-            <ShoppingBag className="w-6 h-6 group-hover:rotate-12 transition-transform" />
-            <span className="font-black uppercase tracking-[0.2em] text-xs">Finalizar Carrinho ({cart.length})</span>
+          <button onClick={() => setIsCartOpen(true)} className="bg-red-600 hover:bg-red-500 pl-4 pr-3 py-3 rounded-full flex items-center gap-2 shadow-lg shadow-red-900/40 group active:scale-95 transition-all">
+            <ShoppingBag className="w-5 h-5 group-hover:rotate-12 transition-transform" />
+            <span className="font-black uppercase tracking-widest text-[11px]">Carrinho</span>
+            {cart.length > 0 && (
+              <span className="bg-white text-red-600 rounded-full text-[11px] font-black min-w-[20px] h-5 px-1.5 flex items-center justify-center">{cart.length}</span>
+            )}
           </button>
-          <button onClick={() => setIsProfileOpen(true)} className="p-4 bg-slate-900 border border-slate-800 rounded-[24px] text-slate-400 hover:text-white transition-all shadow-xl active:scale-95">
-            <Award className="w-7 h-7" />
+          <button onClick={() => setIsProfileOpen(true)} aria-label="Abrir perfil" className="p-3 rounded-full text-slate-400 hover:text-white hover:bg-white/5 transition-all active:scale-95">
+            <Award className="w-5 h-5" />
           </button>
         </div>
       </div>
@@ -931,7 +967,8 @@ const App: React.FC = () => {
           onClose={() => setIsCartOpen(false)}
           onUpdateQty={updateQuantity}
           onRemove={removeItem}
-          onToggleExtra={() => { }}
+          onToggleExtra={toggleExtra}
+          onToggleBox={toggleBox}
           clearCart={() => setCart([])}
           user={user}
           onOrderComplete={finalizeOrder}
