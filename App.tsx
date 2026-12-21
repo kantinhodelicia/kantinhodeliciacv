@@ -229,34 +229,43 @@ const App: React.FC = () => {
   const loadProducts = useCallback(async (): Promise<Product[] | null> => {
     const { data: prods, error } = await supabase
       .from('products')
-      .select('id,name,description,image_url,is_active,sort_order,product_sizes(size_code,price_cve,is_available)')
+      .select('id,name,description,image_url,is_active,sort_order,categories(name,sort_order,is_active),product_sizes(size_code,price_cve,is_available)')
       .order('sort_order');
     if (error || !prods || prods.length === 0) return null;
-    const sizeKey: Record<string, string> = { pequeno: 'PEQ', medio: 'MEDIO', familiar: 'FAMILIAR' };
+    const sizeKey: Record<string, string> = { pequeno: 'PEQ', medio: 'MEDIO', familiar: 'FAMILIAR', un: 'UN' };
+    // Normaliza o nome da categoria da base para o token das abas (ex.: "Bebidas" -> "BEBIDAS").
+    const catToken = (s: string) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().trim();
     const prev = productsRef.current;
-    let next: Product[] = [];
-    {
-      const fromDb = prods.map((p: any) => {
-        const prices: Record<string, number> = {};
-        (p.product_sizes || []).forEach((sz: any) => {
-          if (sz.is_available && sz.price_cve != null && sizeKey[sz.size_code]) prices[sizeKey[sz.size_code]] = sz.price_cve;
-        });
-        const local = prev.find(x => x.id === String(p.id));
-        return {
-          ...(local || { category: 'PIZZAS' }),
-          id: String(p.id),
-          name: String(p.name).toUpperCase(),
-          description: p.description || local?.description || '',
-          // Se a base tem tamanhos mas nenhum disponível/com preço, o produto fica sem preços (indisponível).
-          prices: Object.keys(prices).length > 0 ? prices : ((p.product_sizes || []).length > 0 ? {} : (local?.prices || {})),
-          image: p.image_url || local?.image,
-          isActive: p.is_active
-        } as Product;
+    const catOrder = new Map<string, number>();
+    const fromDb = prods.map((p: any) => {
+      const prices: Record<string, number> = {};
+      (p.product_sizes || []).forEach((sz: any) => {
+        if (sz.is_available && sz.price_cve != null && sizeKey[sz.size_code]) prices[sizeKey[sz.size_code]] = sz.price_cve;
       });
-      next = [...fromDb, ...prev.filter(x => x.category !== 'PIZZAS')];
-    }
+      const local = prev.find(x => x.id === String(p.id));
+      const catObj = Array.isArray(p.categories) ? p.categories[0] : p.categories;
+      const category = catObj?.name ? catToken(catObj.name) : (local?.category || 'PIZZAS');
+      if (catObj?.name && catObj.is_active !== false) catOrder.set(category, catObj.sort_order ?? 99);
+      return {
+        id: String(p.id),
+        name: String(p.name).toUpperCase(),
+        description: p.description || local?.description || '',
+        category,
+        // Se a base tem tamanhos mas nenhum disponível/com preço, o produto fica sem preços (indisponível).
+        prices: Object.keys(prices).length > 0 ? prices : ((p.product_sizes || []).length > 0 ? {} : (local?.prices || {})),
+        image: p.image_url || local?.image,
+        isActive: p.is_active
+      } as Product;
+    });
+    // A base é a fonte da verdade: substitui a lista toda (evita bebidas/calzones duplicados).
+    const next: Product[] = fromDb;
     setProducts(next);
     productsRef.current = next;
+    // Abas a partir das categorias presentes na base (ordem do servidor); Pizzas fica sempre primeiro.
+    const orderedCats = Array.from(catOrder.entries())
+      .sort((a, b) => (a[0] === 'PIZZAS' ? -1 : b[0] === 'PIZZAS' ? 1 : a[1] - b[1]))
+      .map(e => e[0]);
+    if (orderedCats.length) setCategories(orderedCats);
     setProductsSynced(true);
     return next;
   }, []);
