@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Receipt, Search, Phone, MessageCircle, AlertCircle, ArrowRight, MapPin, Package, Clock, X, Bell, Download, Printer, RefreshCw, AlertTriangle } from 'lucide-react';
 import { SaleRecord, OrderStatus, CartItem } from '../types';
+import { supabase } from '../lib/supabase';
 
 interface Props {
   sales: SaleRecord[];
@@ -131,6 +132,7 @@ const AdminOrders: React.FC<Props> = ({ sales, onChangeStatus, soundEnabled = tr
   const [dateFilter, setDateFilter] = useState<DateFilter>('7D');
   const [query, setQuery] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [invoiceBusyId, setInvoiceBusyId] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now());
   const [cancelTarget, setCancelTarget] = useState<SaleRecord | null>(null);
   const [newCount, setNewCount] = useState(0);
@@ -259,22 +261,38 @@ const AdminOrders: React.FC<Props> = ({ sales, onChangeStatus, soundEnabled = tr
   const printTicket = (s: SaleRecord) => {
     const w = window.open('', '_blank', 'width=420,height=640');
     if (!w) { flash('O browser bloqueou a janela de impressão. Permita pop-ups para este site.'); return; }
+    const itemsSubtotal = (s.items || []).reduce((acc, it) => {
+      const ex = (it.extras || []).reduce((e, x) => e + (Number(x.price) || 0), 0);
+      return acc + ((Number(it.price) || 0) + ex) * (it.quantity || 1);
+    }, 0);
+    const extrasEntrega = Math.max(0, (Number(s.total) || 0) - itemsSubtotal);
     const items = s.items && s.items.length > 0
-      ? s.items.map(it => `<div class="it"><b>${it.quantity}x</b> ${esc(itemLabel(it))}${it.size && it.size !== 'UN' ? ` (${esc(it.size)})` : ''}${it.extras?.length ? `<div class="sub">+ ${esc(it.extras.map(e => e.name).join(', '))}</div>` : ''}${it.needsBox ? '<div class="sub">com caixa</div>' : ''}</div>`).join('')
+      ? s.items.map(it => {
+          const ex = (it.extras || []).reduce((e, x) => e + (Number(x.price) || 0), 0);
+          const qty = it.quantity || 1;
+          const unit = (Number(it.price) || 0) + ex;
+          const sz = it.size && it.size !== 'UN' ? ` (${esc(it.size)})` : '';
+          const subs = `${it.extras?.length ? `<div class="sub">+ ${esc(it.extras.map(e => e.name).join(', '))}</div>` : ''}${it.needsBox ? '<div class="sub">com caixa</div>' : ''}${qty > 1 ? `<div class="sub">${esc(money(unit))} x${qty}</div>` : ''}`;
+          return `<div class="line"><span class="nm"><b>${qty}x</b> ${esc(itemLabel(it))}${sz}</span><span class="pr">${esc(money(unit * qty))}</span></div>${subs}`;
+        }).join('')
       : `<div class="it">${esc(s.itemsDetail || 'Sem detalhe dos itens')}</div>`;
     const dest = isPickup(s) ? 'RETIRADA' : `ENTREGA: ${s.zoneName}`;
     const isSheet = paper === 'A4' || paper === 'A5';
     const rollMm = paper === '58' ? 58 : paper === '80' ? 80 : customMm;
-    const pageRule = isSheet ? `size:${paper};margin:12mm` : `size:${rollMm}mm auto;margin:2mm`;
-    const bodyWidth = isSheet ? (paper === 'A4' ? '120mm' : '100mm') : `${rollMm - 4}mm`;
-    const fontPx = isSheet ? 14 : rollMm <= 60 ? 11 : 13;
+    // Largura REAL de impressão (cabeça térmica), não a largura do papel: 58mm de papel
+    // só imprime ~48mm e 80mm só ~72mm. O que passa disto é cortado nas duas pontas.
+    const printMm = paper === '58' ? 46 : paper === '80' ? 70 : Math.max(40, customMm - 12);
+    const pageRule = isSheet ? `size:${paper};margin:12mm` : `size:${rollMm}mm auto;margin:0`;
+    const bodyWidth = isSheet ? (paper === 'A4' ? '120mm' : '100mm') : `${printMm}mm`;
+    const fontPx = isSheet ? 14 : printMm <= 50 ? 11 : 13;
     w.document.write(`<!doctype html><html lang="pt"><head><meta charset="utf-8"><title>Fatura ${esc(shortId(s.id))}</title><style>
 @page{${pageRule}}
 *{box-sizing:border-box}
-body{font-family:'Courier New',monospace;font-size:${fontPx}px;color:#000;margin:0 auto;width:${bodyWidth};padding:2mm 0}
+body{font-family:'Courier New',monospace;font-size:${fontPx}px;color:#000;margin:0 auto;width:${bodyWidth};padding:2mm 2mm}
 h1{font-size:1.25em;text-align:center;margin:0 0 4px}
 .c{text-align:center}.hr{border-top:1px dashed #000;margin:6px 0}
 .it{margin:3px 0;word-break:break-word}.sub{font-size:.9em;padding-left:10px}
+.line{display:flex;justify-content:space-between;gap:4px;margin:3px 0}.line .nm{flex:1;word-break:break-word}.line .pr{white-space:nowrap;font-weight:bold}
 .row{display:flex;justify-content:space-between;gap:6px}.tot{font-size:1.3em;font-weight:bold}
 .obs{border:1px solid #000;padding:3px;margin-top:4px;word-break:break-word}
 .b{word-break:break-word}
@@ -292,14 +310,125 @@ ${digits(s.customerPhone) ? `<div>${esc(s.customerPhone || '')}</div>` : ''}
 ${items}
 ${s.notes ? `<div class="obs"><b>OBS:</b> ${esc(s.notes)}</div>` : ''}
 <div class="hr"></div>
+<div class="row"><span>Subtotal</span><span>${esc(money(itemsSubtotal))}</span></div>
+${extrasEntrega > 0 ? `<div class="row"><span>Caixas / entrega</span><span>${esc(money(extrasEntrega))}</span></div>` : ''}
 <div class="row tot"><span>TOTAL</span><span>${esc(money(s.total))}</span></div>
 <div class="row"><span>Pagamento</span><span>${esc(s.paymentMethod || 'DINHEIRO')}</span></div>
+<div class="hr"></div>
+<div class="c"><b>PAGUE COM TELE24</b></div>
+<div class="c"><img src="${window.location.origin}/tele24-qr.jpg" alt="Tele24" style="width:36mm;max-width:100%;height:auto;display:block;margin:3px auto"></div>
+<div class="c" style="font-size:.85em;margin-bottom:4px">Leia o QR Code para pagar</div>
 <div class="hr"></div>
 <div class="c">Obrigado pela preferência!</div>
 <div class="c" style="font-size:.8em;margin-top:4px">Documento sem valor fiscal</div>
 <script>window.onload=function(){setTimeout(function(){window.focus();window.print();},150)}<\/script>
 </body></html>`);
     w.document.close();
+  };
+
+  // ---- Fatura fiscal (emitida pelo servidor, só admin) ----
+  const printInvoice = (res: any, s: SaleRecord) => {
+    const inv = res?.invoice || {};
+    const biz = res?.business || {};
+    const w = window.open('', '_blank', 'width=800,height=1000');
+    if (!w) { flash('O browser bloqueou a janela de impressão. Permita pop-ups para este site.'); return; }
+    const itemsSubtotal = (s.items || []).reduce((acc, it) => {
+      const extras = (it.extras || []).reduce((e, x) => e + (x.price || 0), 0);
+      return acc + ((it.price || 0) + extras) * (it.quantity || 1);
+    }, 0);
+    const total = Number(inv.total_cve ?? s.total) || 0;
+    const base = Number(inv.base_cve ?? Math.round(total / 1.15)) || 0;
+    const iva = Number(inv.iva_cve ?? (total - base)) || 0;
+    const rate = Number(inv.iva_rate ?? 15) || 15;
+    const extrasEntrega = Math.max(0, total - itemsSubtotal);
+    const rows = (s.items && s.items.length > 0)
+      ? s.items.map(it => {
+          const extras = (it.extras || []).reduce((e, x) => e + (x.price || 0), 0);
+          const lineTotal = ((it.price || 0) + extras) * (it.quantity || 1);
+          const desc = `${esc(itemLabel(it))}${it.size && it.size !== 'UN' ? ` (${esc(it.size)})` : ''}${it.extras?.length ? ` + ${esc(it.extras.map(e => e.name).join(', '))}` : ''}${it.needsBox ? ' [caixa]' : ''}`;
+          return `<tr><td class="q">${it.quantity}</td><td>${desc}</td><td class="v">${esc(money(lineTotal))}</td></tr>`;
+        }).join('')
+      : `<tr><td class="q">1</td><td>${esc(s.itemsDetail || 'Pedido')}</td><td class="v">${esc(money(total))}</td></tr>`;
+    const dest = isPickup(s) ? 'Retirada na loja' : `Entrega: ${esc(s.zoneName || '')}`;
+    w.document.write(`<!doctype html><html lang="pt"><head><meta charset="utf-8"><title>${esc(inv.number || 'Fatura')}</title><style>
+@page{size:A4;margin:16mm}
+*{box-sizing:border-box}
+body{font-family:Arial,Helvetica,sans-serif;font-size:13px;color:#111;margin:0}
+.h{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;border-bottom:2px solid #111;padding-bottom:12px;margin-bottom:16px}
+.h h1{font-size:20px;margin:0 0 4px}.muted{color:#555;font-size:12px;line-height:1.5}
+.doc{text-align:right}.doc .n{font-size:18px;font-weight:bold}.doc .d{color:#555;font-size:12px;margin-top:4px}
+.party{display:flex;justify-content:space-between;gap:24px;margin-bottom:16px;font-size:12px;line-height:1.6}
+.party h3{font-size:11px;text-transform:uppercase;letter-spacing:1px;color:#555;margin:0 0 4px}
+table{width:100%;border-collapse:collapse;margin-bottom:16px}
+th{text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.5px;color:#555;border-bottom:1px solid #111;padding:6px 4px}
+td{padding:6px 4px;border-bottom:1px solid #eee;vertical-align:top}
+td.q{width:36px;text-align:center;font-weight:bold}td.v,th.v{text-align:right;white-space:nowrap}
+.tot{margin-left:auto;width:260px}.tot .row{display:flex;justify-content:space-between;padding:4px 0}
+.tot .grand{border-top:2px solid #111;margin-top:4px;padding-top:8px;font-size:17px;font-weight:bold}
+.foot{margin-top:28px;color:#555;font-size:11px;line-height:1.6;border-top:1px solid #eee;padding-top:10px}
+@media print{.noprint{display:none}}
+</style></head><body>
+<div class="h">
+  <div>
+    <h1>${esc(biz.name || 'Kantinho Delícia')}</h1>
+    <div class="muted">${biz.nif ? `NIF: ${esc(String(biz.nif))}<br>` : ''}${biz.address ? `${esc(biz.address)}<br>` : ''}${biz.phone ? `Tel.: ${esc(String(biz.phone))}` : ''}</div>
+  </div>
+  <div class="doc">
+    <div class="n">${esc(inv.number || 'Fatura')}</div>
+    <div class="d">${esc(fmtDateTime(inv.issued_at ? new Date(inv.issued_at).getTime() : s.timestamp))}</div>
+  </div>
+</div>
+<div class="party">
+  <div>
+    <h3>Cliente</h3>
+    ${esc(inv.customer_name || s.customerName || 'Consumidor final')}<br>
+    ${inv.customer_nif ? `NIF: ${esc(String(inv.customer_nif))}<br>` : ''}
+    ${s.customerPhone ? `${esc(s.customerPhone)}<br>` : ''}
+    ${esc(dest)}
+  </div>
+  <div style="text-align:right">
+    <h3>Pagamento</h3>
+    ${esc(s.paymentMethod || 'DINHEIRO')}
+  </div>
+</div>
+<table>
+  <thead><tr><th class="q">Qt</th><th>Descrição</th><th class="v">Valor</th></tr></thead>
+  <tbody>
+    ${rows}
+    ${extrasEntrega > 0 ? `<tr><td class="q"></td><td>Caixas e entrega</td><td class="v">${esc(money(extrasEntrega))}</td></tr>` : ''}
+  </tbody>
+</table>
+<div class="tot">
+  <div class="row"><span>Incidência (base s/ IVA)</span><span>${esc(money(base))}</span></div>
+  <div class="row"><span>IVA (${rate}%)</span><span>${esc(money(iva))}</span></div>
+  <div class="row grand"><span>TOTAL</span><span>${esc(money(total))}</span></div>
+</div>
+<div class="foot">IVA incluído nos preços (regime de ${rate}%). Documento emitido pela aplicação ${esc(biz.name || 'Kantinho Delícia')}.</div>
+<script>window.onload=function(){setTimeout(function(){window.focus();window.print();},200)}<\/script>
+</body></html>`);
+    w.document.close();
+  };
+
+  const issueInvoice = async (s: SaleRecord) => {
+    if (invoiceBusyId) return;
+    setInvoiceBusyId(s.id);
+    try {
+      const { data, error } = await supabase.rpc('issue_invoice', { p_order_id: s.id });
+      if (error) {
+        const m = error.message || '';
+        const msg = /NIF_EMPRESA_EM_FALTA/.test(m) ? 'Defina o NIF da empresa em Definições → Dados Fiscais antes de emitir faturas.'
+          : /ACESSO_NEGADO/.test(m) ? 'Só o administrador pode emitir faturas.'
+          : /PEDIDO_NAO_ENCONTRADO/.test(m) ? 'Pedido não encontrado.'
+          : 'Não foi possível emitir a fatura. Tente novamente.';
+        flash(msg);
+        return;
+      }
+      printInvoice(data, s);
+    } catch {
+      flash('Sem ligação ao servidor. Tente novamente.');
+    } finally {
+      setInvoiceBusyId(null);
+    }
   };
 
   const tapBtn = 'min-h-[44px]';
@@ -500,9 +629,15 @@ ${s.notes ? `<div class="obs"><b>OBS:</b> ${esc(s.notes)}</div>` : ''}
                       ><MessageCircle className="w-3.5 h-3.5" /> WhatsApp</a>
                     </>
                   )}
-                  <button onClick={() => printTicket(sale)} className="min-h-[44px] text-[11px] font-black text-slate-200 uppercase tracking-widest bg-slate-800/60 hover:bg-slate-700 px-4 py-2 rounded-lg flex items-center gap-1.5 transition-colors" aria-label={`Imprimir fatura ${shortId(sale.id)}`}>
-                    <Printer className="w-3.5 h-3.5" /> Fatura
+                  <button onClick={() => printTicket(sale)} className="min-h-[44px] text-[11px] font-black text-slate-200 uppercase tracking-widest bg-slate-800/60 hover:bg-slate-700 px-4 py-2 rounded-lg flex items-center gap-1.5 transition-colors" aria-label={`Imprimir talão ${shortId(sale.id)}`}>
+                    <Printer className="w-3.5 h-3.5" /> Talão
                   </button>
+                  {/* Fatura legal (e-Fatura/DNRE) — escondida até o backend estar no ar. Reativar (false -> true) quando pronto. */}
+                  {false && (
+                  <button onClick={() => issueInvoice(sale)} disabled={invoiceBusyId === sale.id} className="min-h-[44px] text-[11px] font-black text-amber-300 uppercase tracking-widest bg-amber-500/10 hover:bg-amber-500/20 disabled:opacity-50 px-4 py-2 rounded-lg flex items-center gap-1.5 transition-colors" aria-label={`Emitir fatura ${shortId(sale.id)}`}>
+                    <Receipt className="w-3.5 h-3.5" /> {invoiceBusyId === sale.id ? 'A emitir…' : 'Fatura'}
+                  </button>
+                  )}
                 </div>
 
                 <div className="mt-auto space-y-3">
