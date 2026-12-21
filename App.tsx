@@ -431,7 +431,11 @@ const App: React.FC = () => {
   // O acesso admin usa sessão Supabase (código por email) + papel staff/superadmin em user_roles.
   // A proteção real dos dados está nas regras de RLS (is_staff()).
   const handleAdminAccess = useCallback(async () => {
-    if (!authUser?.isAdmin) {
+    // Em modo kiosk (PC de impressão), o acesso faz-se só com o código do admin
+    // (sessão Supabase + is_staff); não se exige login Google. A proteção real
+    // dos dados continua a ser o RLS is_staff().
+    const kioskMode = new URLSearchParams(window.location.search).get('kiosk') === '1';
+    if (!authUser?.isAdmin && !kioskMode) {
       showToast('Acesso restrito a administradores', 'error');
       return;
     }
@@ -461,16 +465,18 @@ const App: React.FC = () => {
     };
   }, [isAdminOpen, loadOrders]);
 
-  // Tempo real: assim que entra um pedido novo (INSERT em web_orders), recarrega a lista
-  // na hora — mais fiável/rápido que a sondagem de 15 s, e funciona com a janela minimizada.
-  // A sondagem acima fica como reforço caso a ligação em tempo real caia.
+  // Tempo real: um gatilho na base de dados emite um "ping" por broadcast quando entra um
+  // pedido novo (canal público, sem dados sensíveis — só avisa que chegou). Ao receber, o
+  // cliente recarrega a lista com loadOrders (autenticado, protegido por RLS). O broadcast
+  // chega por WebSocket, instantâneo e sem sofrer o estrangulamento de temporizadores em
+  // segundo plano/minimizado — ao contrário da sondagem de 15 s, que fica só como reforço.
+  // Mantém-se também o postgres_changes como caminho secundário.
   useEffect(() => {
     if (!isAdminOpen) return;
     const channel = supabase
-      .channel('web_orders_inserts')
-      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'web_orders' }, () => {
-        loadOrders();
-      })
+      .channel('web_orders_ping')
+      .on('broadcast', { event: 'new_order' }, () => { loadOrders(); })
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'web_orders' }, () => { loadOrders(); })
       .subscribe();
     return () => { supabase.removeChannel(channel); };
   }, [isAdminOpen, loadOrders]);
@@ -481,12 +487,16 @@ const App: React.FC = () => {
   const kioskTriedRef = React.useRef(false);
   useEffect(() => {
     if (!isKiosk || kioskTriedRef.current) return;
-    if (authUser?.isAdmin) {
-      kioskTriedRef.current = true;
-      try { localStorage.setItem('kd_autoprint', '1'); } catch { /* ignore */ }
+    kioskTriedRef.current = true;
+    try { localStorage.setItem('kd_autoprint', '1'); } catch { /* ignore */ }
+    // Garante que a sessão Supabase do admin já foi restaurada do armazenamento
+    // antes de decidir: se houver sessão staff abre o painel direto; senão abre
+    // o pedido de código de acesso. Não depende de login Google.
+    (async () => {
+      try { await supabase.auth.getSession(); } catch { /* ignore */ }
       handleAdminAccess();
-    }
-  }, [isKiosk, authUser?.isAdmin, handleAdminAccess]);
+    })();
+  }, [isKiosk, handleAdminAccess]);
 
   // Ao fechar o painel, limpa dados de clientes da memória.
   const handleCloseAdmin = useCallback(() => {
