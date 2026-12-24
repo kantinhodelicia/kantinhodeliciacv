@@ -630,13 +630,18 @@ const AdminPanel: React.FC<Props> = ({
         {activeView === 'STUDIO' && (
           <div className="space-y-8 md:space-y-12 animate-in fade-in duration-700">
             <div className="flex flex-col md:flex-row justify-between items-start md:items-end gap-6">
-              <div>
-                <h2 className="text-4xl md:text-5xl font-black uppercase tracking-tighter italic">Film <span className="text-red-600">Studio</span></h2>
-                <p className="text-slate-400 text-xs md:text-sm mt-2 font-medium">Controle de cena e transmissão ao vivo para os clientes.</p>
+              <div className="flex items-center gap-4">
+                <div className="w-14 h-14 rounded-2xl bg-brand hidden sm:flex items-center justify-center shadow-lg shadow-orange-900/30 flex-shrink-0">
+                  <MonitorPlay className="w-7 h-7 text-white" />
+                </div>
+                <div>
+                  <h2 className="text-4xl md:text-5xl font-black uppercase tracking-tighter italic">Film <span className="text-brand">Studio</span></h2>
+                  <p className="text-slate-400 text-xs md:text-sm mt-2 font-medium">Controle de cena e transmissão ao vivo para os clientes.</p>
+                </div>
               </div>
-              <button 
+              <button
                 onClick={handleSaveStudio}
-                className="w-full md:w-auto bg-red-600 hover:bg-red-500 text-white px-8 md:px-10 py-4 md:py-5 rounded-[20px] md:rounded-[24px] font-black text-[11px] uppercase tracking-widest flex justify-center items-center gap-3 shadow-2xl transition-all"
+                className="w-full md:w-auto btn-brand text-white px-8 md:px-10 py-4 md:py-5 rounded-[20px] md:rounded-[24px] font-black text-[11px] uppercase tracking-widest flex justify-center items-center gap-3 shadow-2xl shadow-orange-900/30 active:scale-[0.98] transition-all"
               >
                 <MonitorPlay className="w-4 h-4" /> Atualizar Live
               </button>
@@ -646,8 +651,8 @@ const AdminPanel: React.FC<Props> = ({
                {/* Scene Branding */}
                <div className="xl:col-span-2 bg-slate-900/40 border border-slate-800 rounded-[32px] md:rounded-[48px] p-6 md:p-10 space-y-8">
                   <div className="flex items-center gap-4 mb-2">
-                    <Palette className="w-6 h-6 text-red-500" />
-                    <h3 className="text-2xl font-black uppercase tracking-tight text-white italic">Cenário <span className="text-red-600">Site</span></h3>
+                    <Palette className="w-6 h-6 text-orange-400" />
+                    <h3 className="text-2xl font-black uppercase tracking-tight text-white italic">Cenário <span className="text-brand">Site</span></h3>
                   </div>
 
                   <div className="space-y-6">
@@ -657,7 +662,7 @@ const AdminPanel: React.FC<Props> = ({
                       >
                         <div className="absolute inset-0 bg-black/40 flex flex-col items-center justify-center p-8 text-center backdrop-blur-[1px]">
                            <h4 className="text-4xl font-bold font-crimson text-white mb-2 italic drop-shadow-lg">Kantinho Delícia</h4>
-                           <div className="px-4 py-1.5 bg-red-600 text-[10px] font-black uppercase tracking-widest rounded-full">Preview Ativo</div>
+                           <div className="px-4 py-1.5 bg-brand text-[10px] font-black uppercase tracking-widest rounded-full">Preview Ativo</div>
                         </div>
                      </div>
 
@@ -668,7 +673,7 @@ const AdminPanel: React.FC<Props> = ({
                               type="text" 
                               value={tempHeaderBg}
                               onChange={(e) => setTempHeaderBg(e.target.value)}
-                              className="flex-1 w-full bg-slate-950 border border-slate-800 rounded-2xl p-4 md:p-5 text-xs text-slate-400 outline-none focus:border-red-600"
+                              className="flex-1 w-full bg-slate-950 border border-slate-800 rounded-2xl p-4 md:p-5 text-xs text-slate-400 outline-none focus:border-orange-500"
                               placeholder="URL da imagem principal..."
                            />
                         </div>
@@ -680,15 +685,22 @@ const AdminPanel: React.FC<Props> = ({
                           { n: 'Ingredientes', u: 'https://images.unsplash.com/photo-1571407970349-bc81e7e96d47?auto=format&fit=crop&q=80&w=1200' },
                           { n: 'Nata', u: 'https://images.unsplash.com/photo-1541745537411-b8046dc6d66c?auto=format&fit=crop&q=80&w=1200' },
                           { n: 'Premium', u: 'https://images.unsplash.com/photo-1604382354936-07c5d9983bd3?auto=format&fit=crop&q=80&w=1200' }
-                        ].map(s => (
-                          <button 
-                            key={s.n} 
+                        ].map(s => {
+                          const active = tempHeaderBg === s.u;
+                          return (
+                          <button
+                            key={s.n}
                             onClick={() => setTempHeaderBg(s.u)}
-                            className={`p-4 rounded-2xl border transition-all ${tempHeaderBg === s.u ? 'bg-red-600/10 border-red-500' : 'bg-slate-950 border-slate-800 hover:border-slate-600'}`}
+                            style={{ backgroundImage: `url(${s.u})`, backgroundSize: 'cover', backgroundPosition: 'center' }}
+                            className={`relative h-20 rounded-2xl border overflow-hidden transition-all active:scale-95 ${active ? 'border-orange-500 ring-2 ring-orange-500/40' : 'border-slate-800 hover:border-slate-600'}`}
                           >
-                             <p className={`text-[9px] font-black uppercase ${tempHeaderBg === s.u ? 'text-red-500' : 'text-slate-400'}`}>{s.n}</p>
+                             <div className={`absolute inset-0 flex items-end p-2.5 transition-colors ${active ? 'bg-black/30' : 'bg-black/55 hover:bg-black/40'}`}>
+                                <span className={`text-[9px] font-black uppercase tracking-wider ${active ? 'text-white' : 'text-slate-200'}`}>{s.n}</span>
+                             </div>
+                             {active && <div className="absolute top-2 right-2 w-5 h-5 rounded-full bg-brand flex items-center justify-center"><CheckCircle2 className="w-3.5 h-3.5 text-white" /></div>}
                           </button>
-                        ))}
+                          );
+                        })}
                      </div>
                   </div>
                </div>
@@ -696,8 +708,8 @@ const AdminPanel: React.FC<Props> = ({
                {/* Live Broadcast Monitor */}
                <div className="bg-slate-900/40 border border-slate-800 rounded-[32px] md:rounded-[48px] p-6 md:p-10 space-y-6 md:space-y-8 flex flex-col">
                   <div className="flex items-center gap-4 mb-2">
-                    <Radio className="w-6 h-6 text-red-500" />
-                    <h3 className="text-2xl font-black uppercase tracking-tight text-white italic">Live <span className="text-red-600">Direct</span></h3>
+                    <Radio className="w-6 h-6 text-orange-400" />
+                    <h3 className="text-2xl font-black uppercase tracking-tight text-white italic">Live <span className="text-brand">Direct</span></h3>
                   </div>
 
                   <div className="space-y-6 flex-1">
@@ -764,7 +776,7 @@ const AdminPanel: React.FC<Props> = ({
                                     }
                                  }
                               }}
-                              className="w-full bg-slate-950 border border-slate-800 rounded-2xl py-5 pl-12 pr-6 text-xs text-white outline-none focus:border-red-600"
+                              className="w-full bg-slate-950 border border-slate-800 rounded-2xl py-5 pl-12 pr-6 text-xs text-white outline-none focus:border-orange-500"
                               placeholder="Cole o arquivo #EXTM3U ou link direto aqui..."
                            />
                         </div>
@@ -781,7 +793,7 @@ const AdminPanel: React.FC<Props> = ({
                                 <button 
                                   key={idx}
                                   onClick={() => setTempStreamUrl(ch.url)}
-                                  className={`w-full flex items-center gap-4 p-3 rounded-2xl transition-all text-left group ${tempStreamUrl === ch.url ? 'bg-red-600 border border-red-500 shadow-lg' : 'hover:bg-slate-900 border border-transparent'}`}
+                                  className={`w-full flex items-center gap-4 p-3 rounded-2xl transition-all text-left group ${tempStreamUrl === ch.url ? 'bg-brand border border-transparent shadow-lg' : 'hover:bg-slate-900 border border-transparent'}`}
                                 >
                                   {ch.logo ? (
                                     <img src={ch.logo} className="w-10 h-10 rounded-xl object-contain bg-black/50 p-1 flex-shrink-0" alt={ch.name}/>
@@ -805,19 +817,19 @@ const AdminPanel: React.FC<Props> = ({
                         <div className="relative">
                            <Clock className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
                            <input 
-                              type="datetime-local" 
+                              type="datetime-local"
                               value={tempStartTime}
                               onChange={(e) => setTempStartTime(e.target.value)}
-                              className="w-full bg-slate-950 border border-slate-800 rounded-2xl py-5 pl-12 pr-6 text-xs text-white outline-none focus:border-red-600"
+                              className="w-full bg-slate-950 border border-slate-800 rounded-2xl py-5 pl-12 pr-6 text-xs text-white outline-none focus:border-orange-500"
                            />
                         </div>
                      </div>
 
-                     <div className={`p-8 rounded-[32px] border text-center transition-all ${tempStreamUrl ? 'bg-red-600/10 border-red-500/20' : 'bg-slate-950/40 border-slate-800'}`}>
+                     <div className={`p-8 rounded-[32px] border text-center transition-all ${tempStreamUrl ? 'bg-orange-500/10 border-orange-500/30' : 'bg-slate-950/40 border-slate-800'}`}>
                         {tempStreamUrl.includes('youtube.com') || tempStreamUrl.includes('youtu.be') ? (
-                          <MonitorPlay className={`w-12 h-12 mx-auto mb-4 ${tempStreamUrl ? 'text-red-500 animate-pulse' : 'text-slate-800'}`} />
+                          <MonitorPlay className={`w-12 h-12 mx-auto mb-4 ${tempStreamUrl ? 'text-orange-400 animate-pulse' : 'text-slate-800'}`} />
                         ) : (
-                          <Radio className={`w-12 h-12 mx-auto mb-4 ${tempStreamUrl ? 'text-red-500 animate-pulse' : 'text-slate-800'}`} />
+                          <Radio className={`w-12 h-12 mx-auto mb-4 ${tempStreamUrl ? 'text-orange-400 animate-pulse' : 'text-slate-800'}`} />
                         )}
                         <h4 className="text-sm font-black uppercase text-white">
                            {tempStreamUrl 
