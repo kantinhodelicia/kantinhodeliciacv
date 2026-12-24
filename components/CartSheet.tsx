@@ -3,7 +3,7 @@ import React, { useState, useMemo } from 'react';
 import { CartItem, DeliveryZone, User, Extra, Product } from '../types';
 import { EXTRAS } from '../constants';
 import { computeTotals, DEFAULT_MIN_ORDER_CVE, normalizeCvPhone, sizeLabel, PICKUP_ZONE } from '../utils/cart';
-import { X, Trash2, Plus, Minus, Printer, MessageCircle, CheckCircle2, ShoppingBag, PlusCircle, MinusCircle, FileText, MapPin, ChevronDown, ChevronUp, Sparkles, Package, Info, AlertCircle, Zap, ArrowRight, Banknote, CreditCard, Bitcoin, User as UserIcon } from 'lucide-react';
+import { X, Trash2, Plus, Minus, Printer, MessageCircle, CheckCircle2, ShoppingBag, PlusCircle, ChevronUp, Package, Info, AlertCircle, Zap, MapPin, Banknote, CreditCard, Search, User as UserIcon } from 'lucide-react';
 
 type PaymentMethod = 'DINHEIRO' | 'CARTAO' | 'USDT' | 'VINTI4';
 
@@ -47,6 +47,7 @@ const CartSheet: React.FC<Props> = ({ cart, products, zone, notes, onNotesChange
   const setGuestPhone = (v: string) => { setGuestPhoneState(v); saveContact('kd_checkout_phone', v); };
   const [showGuestError, setShowGuestError] = useState(false);
   const [showZoneError, setShowZoneError] = useState(false);
+  const [zoneSearch, setZoneSearch] = useState('');
   // Cliente com sessão Google não tem telefone na conta: pede-se o WhatsApp aqui.
   const needsPhone = !user || !normalizeCvPhone(user.phone);
   const contactName = (user?.name || guestName).trim();
@@ -86,7 +87,8 @@ const CartSheet: React.FC<Props> = ({ cart, products, zone, notes, onNotesChange
 
   const { subtotal, boxesPrice, boxCount, deliveryPrice, total: displayedTotal } = computeTotals(cart, boxPrice, zone);
   const total = displayedTotal;
-  
+  const itemCount = cart.reduce((s, i) => s + i.quantity, 0);
+
   const isBelowMin = total < minOrder;
 
   const handlePrint = () => {
@@ -280,37 +282,49 @@ const CartSheet: React.FC<Props> = ({ cart, products, zone, notes, onNotesChange
     }
   };
 
+  // Título de secção reutilizável.
+  const SectionTitle: React.FC<{ icon?: React.ReactNode; children: React.ReactNode }> = ({ icon, children }) => (
+    <p className="text-[11px] font-black text-slate-400 uppercase tracking-[0.2em] mb-3 flex items-center gap-2">
+      {icon}{children}
+    </p>
+  );
+
   return (
     <div className="fixed inset-0 z-[100] flex justify-end no-print">
       <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose}></div>
-      
-      <div className="relative w-full max-w-lg glass h-full flex flex-col overflow-y-auto border-l border-white/10 shadow-2xl animate-in slide-in-from-right duration-500">
-        <div className="flex items-center justify-between p-7 border-b border-white/5 bg-white/5 backdrop-blur-sm">
-          <div>
-            <h2 className="text-2xl font-black text-white tracking-tight flex items-center gap-2">
-              <ShoppingBag className="w-6 h-6 text-red-500" />
-              CARRINHO
-            </h2>
-            <p className="text-slate-400 text-sm">{cart.length} itens selecionados</p>
+
+      <div className="relative w-full max-w-lg glass h-full flex flex-col border-l border-white/10 shadow-2xl animate-in slide-in-from-right duration-500">
+
+        {/* ===== CABEÇALHO FIXO ===== */}
+        <header className="shrink-0 flex items-center justify-between px-5 py-4 border-b border-white/10 bg-white/5 backdrop-blur-xl">
+          <div className="flex items-center gap-3">
+            <div className="w-11 h-11 rounded-2xl bg-brand flex items-center justify-center shadow-lg shadow-orange-900/30">
+              <ShoppingBag className="w-5 h-5 text-white" />
+            </div>
+            <div>
+              <h2 className="text-xl font-black text-white tracking-tight leading-none">Carrinho</h2>
+              <p className="text-slate-400 text-xs font-bold mt-1">{itemCount} {itemCount === 1 ? 'item' : 'itens'}</p>
+            </div>
           </div>
           <div className="flex items-center gap-2">
             {cart.length > 0 && (
-              <button 
+              <button
                 onClick={clearCart}
-                className="p-3 bg-slate-800/50 text-slate-400 hover:text-red-500 rounded-full transition-colors flex items-center gap-2 text-[10px] font-black uppercase tracking-widest px-4"
+                className="min-h-[40px] px-3 rounded-xl bg-slate-800/60 text-slate-400 hover:text-red-400 text-[10px] font-black uppercase tracking-widest flex items-center gap-1.5 transition-colors"
               >
-                <Trash2 className="w-4 h-4" /> Limpar
+                <Trash2 className="w-3.5 h-3.5" /> Limpar
               </button>
             )}
-            <button onClick={onClose} aria-label="Fechar carrinho" className="min-w-[44px] min-h-[44px] flex items-center justify-center p-3 hover:bg-slate-800 rounded-full transition-colors">
+            <button onClick={onClose} aria-label="Fechar carrinho" className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl hover:bg-slate-800 text-slate-300 transition-colors">
               <X className="w-6 h-6" />
             </button>
           </div>
-        </div>
+        </header>
 
-        <div className="shrink-0 p-6 space-y-6">
+        {/* ===== CORPO ROLÁVEL ===== */}
+        <div className="flex-1 overflow-y-auto overscroll-contain">
           {cart.length === 0 ? (
-            <div className="h-full flex flex-col items-center justify-center text-slate-500 text-center px-6">
+            <div className="h-full flex flex-col items-center justify-center text-slate-500 text-center px-8 py-16">
               {notices.length > 0 && (
                 <div role="alert" className="w-full bg-red-600/10 border border-red-500/30 p-4 rounded-3xl text-left space-y-1 mb-8">
                   <p className="text-xs font-black text-red-400 uppercase tracking-widest">O carrinho foi revisto</p>
@@ -323,15 +337,19 @@ const CartSheet: React.FC<Props> = ({ cart, products, zone, notes, onNotesChange
                 </div>
               )}
               <div className="w-24 h-24 bg-slate-900/40 rounded-full flex items-center justify-center mb-6 border border-slate-800">
-                <ShoppingBag className="w-10 h-10 opacity-10" />
+                <ShoppingBag className="w-10 h-10 opacity-20" />
               </div>
-              <p className="font-black text-xl text-slate-100 mb-2 uppercase tracking-tighter">Nada por aqui...</p>
-              <p className="text-sm text-slate-400">Escolha seus sabores favoritos para começar.</p>
+              <p className="font-black text-xl text-slate-100 mb-2 uppercase tracking-tighter">Carrinho vazio</p>
+              <p className="text-sm text-slate-400 mb-7">Escolha os seus sabores favoritos para começar.</p>
+              <button onClick={onClose} className="btn-brand min-h-[48px] px-6 rounded-2xl text-white text-sm font-black uppercase tracking-widest shadow-lg shadow-orange-900/30 active:scale-95 transition-all">
+                Ver cardápio
+              </button>
             </div>
           ) : (
-            <div className="space-y-4">
+            <div className="p-5 space-y-6">
+              {/* Avisos */}
               {notices.length > 0 && (
-                <div role="alert" className="bg-red-600/10 border border-red-500/30 p-4 rounded-3xl flex items-start gap-3 mb-4">
+                <div role="alert" className="bg-red-600/10 border border-red-500/30 p-4 rounded-3xl flex items-start gap-3">
                   <AlertCircle className="w-6 h-6 text-red-400 flex-shrink-0" />
                   <div className="flex-1 min-w-0 space-y-1">
                     <p className="text-xs font-black text-red-400 uppercase tracking-widest">O carrinho foi revisto</p>
@@ -348,119 +366,112 @@ const CartSheet: React.FC<Props> = ({ cart, products, zone, notes, onNotesChange
               )}
 
               {!acceptingOrders && (
-                <div role="status" className="bg-amber-500/10 border border-amber-500/30 p-4 rounded-3xl flex items-center gap-3 mb-4">
+                <div role="status" className="bg-amber-500/10 border border-amber-500/30 p-4 rounded-3xl flex items-center gap-3">
                   <AlertCircle className="w-6 h-6 text-amber-500 flex-shrink-0" />
                   <p className="text-sm font-bold text-amber-400 leading-snug">De momento não estamos a receber pedidos. Pode manter o carrinho e tentar mais tarde.</p>
                 </div>
               )}
 
-              {isBelowMin && (
-                <div className="bg-amber-600/10 border border-amber-500/30 p-4 rounded-3xl flex items-center gap-4 mb-4 animate-pulse">
-                  <AlertCircle className="w-6 h-6 text-amber-500 flex-shrink-0" />
-                  <p className="text-xs font-black text-amber-500 uppercase tracking-widest leading-relaxed">
-                    Pedido mínimo: {minOrder}$. Faltam {minOrder - total}$ para completar (o total inclui caixas e entrega).
-                  </p>
-                </div>
-              )}
+              {/* ===== ITENS ===== */}
+              <section>
+                <SectionTitle icon={<ShoppingBag className="w-3.5 h-3.5 text-orange-400" />}>Itens do pedido</SectionTitle>
+                <div className="space-y-4">
+                  {cart.map((item) => {
+                    const itemExtrasTotal = item.extras.reduce((sum, e) => sum + e.price, 0);
+                    const boxUnit = item.needsBox ? boxPrice : 0;
+                    const unitPrice = item.price + itemExtrasTotal + boxUnit;
+                    const isExpanded = expandedExtras.has(item.uniqueId);
+                    const canCustomize = item.size !== 'UN'; // pizzas/calzones: têm caixa e extras; bebidas não
 
-              <p className="text-[10px] font-black text-slate-600 uppercase tracking-[0.2em] ml-2">Itens do Pedido</p>
-              {cart.map((item) => {
-                const itemExtrasTotal = item.extras.reduce((sum, e) => sum + e.price, 0);
-                const boxUnit = item.needsBox ? boxPrice : 0;
-                const unitPrice = item.price + itemExtrasTotal + boxUnit;
-                const isExpanded = expandedExtras.has(item.uniqueId);
-                const canCustomize = item.size !== 'UN'; // pizzas/calzones: têm caixa e extras; bebidas não
+                    return (
+                      <div key={item.uniqueId} className="glass border border-white/5 rounded-[28px] p-5 hover:bg-white/5 transition-all duration-500">
+                        <div className="flex justify-between items-start mb-3">
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <h3 className="font-black text-base text-slate-100 leading-tight">{item.name}</h3>
+                              <span className="bg-orange-500/10 text-orange-400 text-[9px] font-black px-2 py-0.5 rounded-lg border border-orange-500/20 uppercase">{sizeLabel(item.size)}</span>
+                            </div>
+                          </div>
+                          <button
+                            onClick={() => onRemove(item.uniqueId)}
+                            aria-label={`Remover ${item.name}`}
+                            className="min-w-[40px] min-h-[40px] flex items-center justify-center text-slate-600 hover:text-red-500 hover:bg-red-500/10 rounded-2xl transition-all"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
 
-                return (
-                  <div key={item.uniqueId} className="glass border border-white/5 rounded-[36px] p-6 hover:bg-white/5 transition-all duration-500 group/item">
-                    <div className="flex justify-between items-start mb-3">
-                      <div className="flex-1">
-                        <div className="flex items-center gap-2">
-                          <h3 className="font-black text-lg text-slate-100 leading-tight">{item.name}</h3>
-                          <span className="bg-red-600/10 text-red-500 text-[9px] font-black px-2 py-0.5 rounded-lg border border-red-500/10 uppercase">{sizeLabel(item.size)}</span>
+                        {/* Caixa (opcional) + botão de extras — só pizzas/calzones */}
+                        {canCustomize && (
+                          <div className="flex flex-wrap items-center gap-2 mb-3">
+                            <button
+                              onClick={() => onToggleBox(item.uniqueId)}
+                              aria-pressed={item.needsBox}
+                              className={`flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider px-3 py-2 rounded-xl border transition-all ${item.needsBox ? 'bg-orange-500/15 border-orange-500/40 text-orange-300' : 'bg-slate-800/40 border-slate-700 text-slate-500'}`}
+                            >
+                              <Package className="w-3.5 h-3.5" /> Caixa +{boxPrice}$ {item.needsBox && <CheckCircle2 className="w-3.5 h-3.5" />}
+                            </button>
+                            <button
+                              onClick={() => toggleExtrasVisibility(item.uniqueId)}
+                              className={`flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider px-3 py-2 rounded-xl border transition-all ${isExpanded ? 'bg-blue-600/15 border-blue-500/40 text-blue-300' : 'bg-slate-800/40 border-slate-700 text-slate-400'}`}
+                            >
+                              {isExpanded ? <ChevronUp className="w-3 h-3" /> : <PlusCircle className="w-3.5 h-3.5" />}
+                              Extras{item.extras.length > 0 ? ` (${item.extras.length})` : ''}
+                            </button>
+                          </div>
+                        )}
+
+                        {/* Catálogo de extras para escolher */}
+                        {isExpanded && canCustomize && (
+                          <div className="mb-3 space-y-1.5 p-3 bg-black/20 rounded-2xl border border-white/5 animate-in slide-in-from-top-1">
+                            <p className="text-[9px] font-black text-slate-500 uppercase tracking-widest mb-1">Escolhe os extras</p>
+                            {EXTRAS.map((ex) => {
+                              const on = item.extras.some(e => e.name === ex.name);
+                              return (
+                                <button
+                                  key={ex.name}
+                                  onClick={() => onToggleExtra(item.uniqueId, ex)}
+                                  className={`w-full flex justify-between items-center text-[11px] font-bold px-3 py-2 rounded-xl border transition-all ${on ? 'bg-green-600/15 border-green-500/40 text-green-300' : 'bg-slate-900/40 border-slate-800 text-slate-400 hover:border-slate-600'}`}
+                                >
+                                  <span className="flex items-center gap-1.5">{on ? <CheckCircle2 className="w-3.5 h-3.5" /> : <PlusCircle className="w-3.5 h-3.5" />} {ex.name}</span>
+                                  <span>+{ex.price}$</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+
+                        {/* Resumo do item: base, caixa e extras em linhas separadas */}
+                        <div className="mb-3 space-y-0.5 text-[11px] text-slate-400 font-medium">
+                          <div className="flex justify-between"><span>{item.name} ({sizeLabel(item.size)})</span><span>{item.price}$</span></div>
+                          {item.needsBox && <div className="flex justify-between"><span>+ Caixa</span><span>{boxPrice}$</span></div>}
+                          {item.extras.map((extra, idx) => (
+                            <div key={idx} className="flex justify-between"><span>+ {extra.name}</span><span>{extra.price}$</span></div>
+                          ))}
+                        </div>
+
+                        <div className="flex items-center justify-between">
+                          <div className="flex items-center bg-slate-950/40 rounded-2xl p-1 border border-slate-800/50">
+                            <button onClick={() => onUpdateQty(item.uniqueId, -1)} aria-label="Diminuir quantidade" className="min-w-[40px] min-h-[40px] flex items-center justify-center text-slate-400 hover:text-white rounded-xl transition-colors"><Minus className="w-3.5 h-3.5" /></button>
+                            <span className="w-9 text-center font-black text-slate-100">{item.quantity}</span>
+                            <button onClick={() => onUpdateQty(item.uniqueId, 1)} aria-label="Aumentar quantidade" className="min-w-[40px] min-h-[40px] flex items-center justify-center text-slate-400 hover:text-white rounded-xl transition-colors"><Plus className="w-3.5 h-3.5" /></button>
+                          </div>
+                          <div className="text-right">
+                            <span className="font-black text-lg text-slate-100">{(unitPrice * item.quantity)}<span className="text-red-600">$</span></span>
+                          </div>
                         </div>
                       </div>
-                      <button
-                        onClick={() => onRemove(item.uniqueId)}
-                        aria-label={`Remover ${item.name}`}
-                        className="min-w-[44px] min-h-[44px] flex items-center justify-center text-slate-600 hover:text-red-500 hover:bg-red-500/10 rounded-2xl transition-all"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
-
-                    {/* Caixa (opcional) + botão de extras — só pizzas/calzones */}
-                    {canCustomize && (
-                      <div className="flex flex-wrap items-center gap-2 mb-3">
-                        <button
-                          onClick={() => onToggleBox(item.uniqueId)}
-                          aria-pressed={item.needsBox}
-                          className={`flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider px-3 py-2 rounded-xl border transition-all ${item.needsBox ? 'bg-red-600/15 border-red-500/40 text-red-300' : 'bg-slate-800/40 border-slate-700 text-slate-500'}`}
-                        >
-                          <Package className="w-3.5 h-3.5" /> Caixa +{boxPrice}$ {item.needsBox && <CheckCircle2 className="w-3.5 h-3.5" />}
-                        </button>
-                        <button
-                          onClick={() => toggleExtrasVisibility(item.uniqueId)}
-                          className={`flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider px-3 py-2 rounded-xl border transition-all ${isExpanded ? 'bg-blue-600/15 border-blue-500/40 text-blue-300' : 'bg-slate-800/40 border-slate-700 text-slate-400'}`}
-                        >
-                          {isExpanded ? <ChevronUp className="w-3 h-3" /> : <PlusCircle className="w-3.5 h-3.5" />}
-                          Extras{item.extras.length > 0 ? ` (${item.extras.length})` : ''}
-                        </button>
-                      </div>
-                    )}
-
-                    {/* Catálogo de extras para escolher */}
-                    {isExpanded && canCustomize && (
-                      <div className="mb-3 space-y-1.5 p-3 bg-black/20 rounded-2xl border border-white/5 animate-in slide-in-from-top-1">
-                        <p className="text-[9px] font-black text-slate-500 uppercase tracking-widest mb-1">Escolhe os extras</p>
-                        {EXTRAS.map((ex) => {
-                          const on = item.extras.some(e => e.name === ex.name);
-                          return (
-                            <button
-                              key={ex.name}
-                              onClick={() => onToggleExtra(item.uniqueId, ex)}
-                              className={`w-full flex justify-between items-center text-[11px] font-bold px-3 py-2 rounded-xl border transition-all ${on ? 'bg-green-600/15 border-green-500/40 text-green-300' : 'bg-slate-900/40 border-slate-800 text-slate-400 hover:border-slate-600'}`}
-                            >
-                              <span className="flex items-center gap-1.5">{on ? <CheckCircle2 className="w-3.5 h-3.5" /> : <PlusCircle className="w-3.5 h-3.5" />} {ex.name}</span>
-                              <span>+{ex.price}$</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
-
-                    {/* Resumo do item: base, caixa e extras em linhas separadas */}
-                    <div className="mb-3 space-y-0.5 text-[11px] text-slate-400 font-medium">
-                      <div className="flex justify-between"><span>{item.name} ({sizeLabel(item.size)})</span><span>{item.price}$</span></div>
-                      {item.needsBox && <div className="flex justify-between"><span>+ Caixa</span><span>{boxPrice}$</span></div>}
-                      {item.extras.map((extra, idx) => (
-                        <div key={idx} className="flex justify-between"><span>+ {extra.name}</span><span>{extra.price}$</span></div>
-                      ))}
-                    </div>
-
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center bg-slate-950/40 rounded-2xl p-1 border border-slate-800/50">
-                        <button onClick={() => onUpdateQty(item.uniqueId, -1)} aria-label="Diminuir quantidade" className="min-w-[44px] min-h-[44px] flex items-center justify-center text-slate-500"><Minus className="w-3.5 h-3.5" /></button>
-                        <span className="w-10 text-center font-black text-slate-200">{item.quantity}</span>
-                        <button onClick={() => onUpdateQty(item.uniqueId, 1)} aria-label="Aumentar quantidade" className="min-w-[44px] min-h-[44px] flex items-center justify-center text-slate-500"><Plus className="w-3.5 h-3.5" /></button>
-                      </div>
-                      <div className="text-right">
-                        <span className="font-black text-xl text-slate-100">{(unitPrice * item.quantity)}$</span>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
+                    );
+                  })}
+                </div>
+              </section>
 
               {/* Upsell Inteligente */}
               {upsellItems.length > 0 && onAddProduct && (
-                <div className="pt-4">
-                  <div className="flex items-center gap-2 mb-4 ml-2">
-                    <Zap className="w-3.5 h-3.5 text-yellow-500 animate-pulse" />
-                    <p className="text-[10px] font-black text-yellow-500 uppercase tracking-[0.2em]">
-                      {hasPizza && !hasDrink ? 'Adicionar Bebida?' : 'Que tal uma pizza?'}
-                    </p>
-                  </div>
+                <section>
+                  <SectionTitle icon={<Zap className="w-3.5 h-3.5 text-yellow-500" />}>
+                    {hasPizza && !hasDrink ? 'Adicionar bebida?' : 'Que tal uma pizza?'}
+                  </SectionTitle>
                   <div className="space-y-3">
                     {upsellItems.map(item => {
                       // Pizza sugerida entra no tamanho Média (o tamanho por omissão do menu) quando existe;
@@ -470,7 +481,7 @@ const CartSheet: React.FC<Props> = ({ cart, products, zone, notes, onNotesChange
                         : (Object.keys(item.prices).includes('UN') ? 'UN' : Object.keys(item.prices)[0]);
                       const price = item.prices[defaultSize];
                       return (
-                        <div key={item.id} className="flex items-center gap-4 p-4 bg-slate-900/30 border border-yellow-500/10 rounded-[24px] hover:border-yellow-500/30 transition-all group animate-in fade-in duration-300">
+                        <div key={item.id} className="flex items-center gap-4 p-3.5 bg-slate-900/30 border border-yellow-500/10 rounded-[20px] hover:border-yellow-500/30 transition-all animate-in fade-in duration-300">
                           <div className="w-11 h-11 bg-slate-800 rounded-2xl flex items-center justify-center text-xl flex-shrink-0">
                             {item.category === 'BEBIDAS' ? '🥤' : '🍕'}
                           </div>
@@ -488,202 +499,272 @@ const CartSheet: React.FC<Props> = ({ cart, products, zone, notes, onNotesChange
                       );
                     })}
                   </div>
-                </div>
+                </section>
               )}
 
-              <div className="space-y-3 pt-6">
-                <div className="flex items-center justify-between ml-2">
-                  <p className="text-[10px] font-black text-slate-600 uppercase tracking-[0.2em]">Instruções Especiais</p>
-                  <Info className="w-3 h-3 text-slate-700" />
+              {/* ===== ENTREGA ===== */}
+              {onSelectZone && (
+                <section>
+                  <SectionTitle icon={<MapPin className="w-3.5 h-3.5 text-orange-400" />}>Entrega ou retirada</SectionTitle>
+                  <div className={`space-y-2.5 p-4 rounded-3xl border transition-colors ${showZoneError && !zoneOk ? 'bg-red-600/10 border-red-500/50' : 'bg-slate-950/40 border-slate-800'}`}>
+                    {/* Retirada na loja (fixo) */}
+                    {(() => {
+                      const pSel = zone?.id === PICKUP_ZONE.id || (!!zone && zone.name === PICKUP_ZONE.name);
+                      return (
+                        <button
+                          type="button"
+                          role="radio"
+                          aria-checked={pSel}
+                          onClick={() => { onSelectZone(PICKUP_ZONE); setShowZoneError(false); }}
+                          className={`w-full min-h-[48px] px-4 py-2.5 rounded-2xl border flex items-center justify-between transition-all active:scale-[0.98] ${
+                            pSel ? 'bg-brand border-transparent text-white shadow-lg shadow-orange-900/30' : 'bg-slate-800/50 border-slate-700 text-slate-200 hover:border-slate-600'
+                          }`}
+                        >
+                          <span className="text-sm font-black flex items-center gap-2"><Package className="w-4 h-4" /> Retirada na loja</span>
+                          <span className={`text-xs font-bold ${pSel ? 'text-white/80' : 'text-slate-400'}`}>Grátis</span>
+                        </button>
+                      );
+                    })()}
+
+                    {/* Zona de entrega: resumo + pesquisa + lista */}
+                    <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest ml-1 pt-1">Ou escolha a sua zona de entrega</p>
+
+                    {zone && zone.id !== PICKUP_ZONE.id && (
+                      <div className="flex items-center justify-between gap-2 bg-orange-500/10 border border-orange-500/30 rounded-2xl px-4 py-2.5">
+                        <span className="text-sm font-black text-white flex items-center gap-2 min-w-0">
+                          <MapPin className="w-4 h-4 text-orange-400 flex-shrink-0" />
+                          <span className="truncate">{zone.name}</span>
+                        </span>
+                        <span className="text-xs font-black text-orange-400 flex-shrink-0">{zone.price > 0 ? `+${zone.price}$` : 'Grátis'}</span>
+                      </div>
+                    )}
+
+                    <div className="relative">
+                      <Search className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        type="search"
+                        value={zoneSearch}
+                        onChange={(e) => setZoneSearch(e.target.value)}
+                        placeholder="Procurar a sua zona..."
+                        aria-label="Procurar zona de entrega"
+                        className="w-full bg-slate-900/70 border border-slate-700 rounded-2xl min-h-[44px] pl-9 pr-3 text-sm text-white font-medium placeholder:text-slate-500 focus:outline-none focus:border-orange-500/50 transition-all [&::-webkit-search-cancel-button]:hidden"
+                      />
+                    </div>
+
+                    <div role="radiogroup" aria-label="Zona de entrega" className="max-h-44 overflow-y-auto pr-1 space-y-1.5 scrollbar-hide">
+                      {(() => {
+                        const norm = (s: string) => (s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+                        const q = norm(zoneSearch);
+                        const list = zones.filter(z => z.id !== PICKUP_ZONE.id).filter(z => !q || norm(z.name).includes(q));
+                        if (list.length === 0) {
+                          return <p className="text-xs text-slate-500 font-medium px-2 py-4 text-center">Nenhuma zona encontrada. Tente outro nome.</p>;
+                        }
+                        return list.map(z => {
+                          const sel = zone?.id === z.id || (!!zone && zone.name === z.name);
+                          return (
+                            <button
+                              key={z.id}
+                              type="button"
+                              role="radio"
+                              aria-checked={sel}
+                              onClick={() => { onSelectZone(z); setShowZoneError(false); }}
+                              className={`w-full min-h-[44px] px-4 py-2 rounded-xl border flex items-center justify-between gap-2 text-left transition-all active:scale-[0.98] ${
+                                sel ? 'bg-brand border-transparent text-white' : 'bg-slate-800/40 border-slate-700/70 text-slate-200 hover:border-slate-600'
+                              }`}
+                            >
+                              <span className="text-sm font-bold leading-tight truncate">{z.name}</span>
+                              <span className={`text-xs font-black flex-shrink-0 ${sel ? 'text-white/90' : 'text-orange-400'}`}>{z.price > 0 ? `+${z.price}$` : 'Grátis'}</span>
+                            </button>
+                          );
+                        });
+                      })()}
+                    </div>
+
+                    {showZoneError && !zoneOk && (
+                      <p role="alert" className="text-xs font-bold text-red-400 ml-1">
+                        Escolha a zona de entrega ou a retirada na loja.
+                      </p>
+                    )}
+                  </div>
+                </section>
+              )}
+
+              {/* ===== CONTACTO ===== */}
+              <section>
+                <SectionTitle icon={<UserIcon className="w-3.5 h-3.5 text-orange-400" />}>{user ? 'Contacto para o pedido' : 'Dados para entrega'}</SectionTitle>
+                <div className="space-y-3 p-4 bg-slate-950/40 border border-slate-800 rounded-3xl">
+                  {user && (
+                    <p className="text-xs font-bold text-slate-300 ml-1 truncate">Cliente: {user.name}</p>
+                  )}
+                  <div className={`grid ${user ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-2'} gap-3`}>
+                    {!user && (
+                      <input
+                        type="text"
+                        placeholder="Seu nome"
+                        aria-label="Seu nome"
+                        autoComplete="name"
+                        value={guestName}
+                        onChange={(e) => setGuestName(e.target.value)}
+                        className={`min-h-[48px] bg-slate-900 border ${showGuestError && !nameOk ? 'border-red-600' : 'border-slate-800'} rounded-2xl px-4 py-3 text-sm text-white outline-none focus:border-orange-500 transition-colors`}
+                      />
+                    )}
+                    {needsPhone && (
+                      <input
+                        type="tel"
+                        inputMode="tel"
+                        placeholder="WhatsApp (7 dígitos)"
+                        aria-label="Número de WhatsApp"
+                        autoComplete="tel"
+                        value={guestPhone}
+                        onChange={(e) => setGuestPhone(e.target.value)}
+                        className={`min-h-[48px] bg-slate-900 border ${showGuestError && !phoneOk ? 'border-red-600' : 'border-slate-800'} rounded-2xl px-4 py-3 text-sm text-white outline-none focus:border-orange-500 transition-colors`}
+                      />
+                    )}
+                  </div>
+                  {showGuestError && (!nameOk || !phoneOk) && (
+                    <p role="alert" className="text-xs font-bold text-red-400 ml-1">
+                      {!nameOk
+                        ? '* Escreva o seu nome (pelo menos 2 letras).'
+                        : !contactPhoneRaw.trim()
+                          ? '* Escreva o seu número de WhatsApp para a pizzaria poder contactar-lhe.'
+                          : '* O número de WhatsApp deve ter 7 dígitos (ex.: 991 23 45).'}
+                    </p>
+                  )}
                 </div>
-                <textarea 
+              </section>
+
+              {/* ===== PAGAMENTO ===== */}
+              <section>
+                <SectionTitle icon={<CreditCard className="w-3.5 h-3.5 text-orange-400" />}>Forma de pagamento</SectionTitle>
+                <div className="grid grid-cols-2 gap-3">
+                  <button
+                    onClick={() => setPaymentMethod('DINHEIRO')}
+                    className={`p-4 rounded-2xl flex flex-col items-center gap-2 transition-all border ${
+                      paymentMethod === 'DINHEIRO'
+                        ? 'bg-green-600/20 border-green-500 text-green-400'
+                        : 'bg-slate-800/50 border-slate-700 text-slate-400 hover:border-slate-600'
+                    }`}
+                  >
+                    <Banknote className="w-6 h-6" />
+                    <span className="text-[10px] font-black uppercase tracking-wider">Dinheiro</span>
+                  </button>
+                  <button
+                    onClick={() => setPaymentMethod('CARTAO')}
+                    className={`p-4 rounded-2xl flex flex-col items-center gap-2 transition-all border ${
+                      paymentMethod === 'CARTAO'
+                        ? 'bg-blue-600/20 border-blue-500 text-blue-400'
+                        : 'bg-slate-800/50 border-slate-700 text-slate-400 hover:border-slate-600'
+                    }`}
+                  >
+                    <CreditCard className="w-6 h-6" />
+                    <span className="text-[10px] font-black uppercase tracking-wider">Cartão</span>
+                  </button>
+                  <button
+                    onClick={() => setPaymentMethod('VINTI4')}
+                    className={`p-4 rounded-2xl flex flex-col items-center gap-2 transition-all border col-span-2 ${
+                      paymentMethod === 'VINTI4'
+                        ? 'bg-red-600/20 border-red-500 text-red-400'
+                        : 'bg-slate-800/50 border-slate-700 text-slate-400 hover:border-slate-600'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2">
+                      <CreditCard className="w-5 h-5" />
+                      <span className="text-[11px] font-black uppercase tracking-wider">vinti4 · Pagamento Online</span>
+                    </div>
+                    <span className="text-[9px] opacity-60 uppercase tracking-widest">SISP EasyLink</span>
+                  </button>
+                </div>
+              </section>
+
+              {/* ===== NOTAS ===== */}
+              <section>
+                <SectionTitle icon={<Info className="w-3.5 h-3.5 text-orange-400" />}>Instruções especiais</SectionTitle>
+                <textarea
                   value={notes}
                   onChange={(e) => onNotesChange(e.target.value)}
                   placeholder="Ex: Tirar cebola, trocar ingrediente, ponto da massa..."
-                  className="w-full bg-slate-900/50 border border-slate-800 rounded-3xl p-5 text-slate-300 text-sm h-24 resize-none outline-none focus:border-red-600 transition-colors placeholder:text-slate-600 font-medium"
+                  className="w-full bg-slate-900/50 border border-slate-800 rounded-3xl p-4 text-slate-300 text-sm h-24 resize-none outline-none focus:border-orange-500 transition-colors placeholder:text-slate-600 font-medium"
                 />
-              </div>
+              </section>
             </div>
           )}
         </div>
 
-        <div className="shrink-0 p-5 sm:p-8 glass border-t border-white/10 space-y-4 sm:space-y-6 rounded-t-[40px] sm:rounded-t-[52px] shadow-2xl">
-          <div className="space-y-2">
-            <div className="flex justify-between text-slate-500 text-[10px] font-black uppercase tracking-widest">
-              <span>Subtotal</span>
-              <span>{subtotal}$</span>
-            </div>
-            {boxesPrice > 0 && (
+        {/* ===== RODAPÉ FIXO (resumo + ação) ===== */}
+        {cart.length > 0 && (
+          <footer className="shrink-0 border-t border-white/10 bg-slate-950/80 backdrop-blur-xl px-5 py-4 space-y-3">
+            <div className="space-y-1.5">
               <div className="flex justify-between text-slate-500 text-[10px] font-black uppercase tracking-widest">
-                <span>Caixas ({boxCount} × {boxPrice}$)</span>
-                <span>{boxesPrice}$</span>
+                <span>Subtotal</span>
+                <span>{subtotal}$</span>
               </div>
-            )}
-            <div className="flex justify-between text-slate-500 text-[10px] font-black uppercase tracking-widest">
-              <span>Taxa de Entrega</span>
-              <span>{zone ? `${deliveryPrice}$` : '--'}</span>
-            </div>
-            <div className="flex justify-between items-end pt-5 mt-2 border-t border-slate-800">
-              <span className="text-4xl font-black text-white tracking-tighter">{total}<span className="text-red-600">$</span></span>
-              <button 
-                onClick={handlePrint} 
-                disabled={cart.length === 0}
-                className="p-3 bg-slate-800 hover:bg-slate-700 disabled:opacity-30 rounded-2xl text-slate-400 hover:text-white transition-all"
-                title="Imprimir Cupom"
-              >
-                <Printer className="w-6 h-6" />
-              </button>
-            </div>
-          </div>
-
-          {cart.length > 0 && onSelectZone && (
-            <div className={`space-y-3 p-4 rounded-3xl border ${showZoneError && !zoneOk ? 'bg-red-600/10 border-red-500/50' : 'bg-slate-950/40 border-slate-800'}`}>
-              <p className="text-xs font-black text-red-500 uppercase tracking-widest ml-1 flex items-center gap-2">
-                <MapPin className="w-3.5 h-3.5" /> Entrega ou retirada
-              </p>
-              <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Zona de entrega">
-                {[...zones.filter(z => z.id !== PICKUP_ZONE.id), PICKUP_ZONE].map(z => {
-                  const sel = zone?.id === z.id || (!!zone && zone.name === z.name);
-                  return (
-                    <button
-                      key={z.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={sel}
-                      onClick={() => { onSelectZone(z); setShowZoneError(false); }}
-                      className={`min-h-[48px] px-3 py-2 rounded-2xl border text-left transition-all active:scale-95 ${
-                        sel ? 'bg-red-600 border-red-500 text-white' : 'bg-slate-800/50 border-slate-700 text-slate-300 hover:border-slate-600'
-                      }`}
-                    >
-                      <span className="block text-xs font-black leading-tight">{z.id === PICKUP_ZONE.id ? 'Retirada na loja' : z.name}</span>
-                      <span className={`block text-xs font-bold mt-0.5 ${sel ? 'text-white/80' : 'text-slate-500'}`}>{z.price > 0 ? `+${z.price}$` : 'Grátis'}</span>
-                    </button>
-                  );
-                })}
-              </div>
-              {showZoneError && !zoneOk && (
-                <p role="alert" className="text-xs font-bold text-red-400 ml-1">
-                  Escolha a zona de entrega ou a retirada na loja.
-                </p>
-              )}
-            </div>
-          )}
-
-          <div className="space-y-3">
-            <p className="text-[10px] font-black text-slate-600 uppercase tracking-[0.2em] ml-1">Forma de Pagamento</p>
-            <div className="grid grid-cols-2 gap-3">
-              <button
-                onClick={() => setPaymentMethod('DINHEIRO')}
-                className={`p-4 rounded-2xl flex flex-col items-center gap-2 transition-all border ${
-                  paymentMethod === 'DINHEIRO'
-                    ? 'bg-green-600/20 border-green-500 text-green-400'
-                    : 'bg-slate-800/50 border-slate-700 text-slate-400 hover:border-slate-600'
-                }`}
-              >
-                <Banknote className="w-6 h-6" />
-                <span className="text-[10px] font-black uppercase tracking-wider">Dinheiro</span>
-              </button>
-              <button
-                onClick={() => setPaymentMethod('CARTAO')}
-                className={`p-4 rounded-2xl flex flex-col items-center gap-2 transition-all border ${
-                  paymentMethod === 'CARTAO'
-                    ? 'bg-blue-600/20 border-blue-500 text-blue-400'
-                    : 'bg-slate-800/50 border-slate-700 text-slate-400 hover:border-slate-600'
-                }`}
-              >
-                <CreditCard className="w-6 h-6" />
-                <span className="text-[10px] font-black uppercase tracking-wider">Cartão</span>
-              </button>
-              <button
-                onClick={() => setPaymentMethod('VINTI4')}
-                className={`p-4 rounded-2xl flex flex-col items-center gap-2 transition-all border col-span-2 ${
-                  paymentMethod === 'VINTI4'
-                    ? 'bg-red-600/20 border-red-500 text-red-400'
-                    : 'bg-slate-800/50 border-slate-700 text-slate-400 hover:border-slate-600'
-                }`}
-              >
-                <div className="flex items-center gap-2">
-                  <CreditCard className="w-5 h-5" />
-                  <span className="text-[11px] font-black uppercase tracking-wider">vinti4 · Pagamento Online</span>
+              {boxesPrice > 0 && (
+                <div className="flex justify-between text-slate-500 text-[10px] font-black uppercase tracking-widest">
+                  <span>Caixas ({boxCount} × {boxPrice}$)</span>
+                  <span>{boxesPrice}$</span>
                 </div>
-                <span className="text-[9px] opacity-60 uppercase tracking-widest">SISP EasyLink</span>
+              )}
+              <div className="flex justify-between text-slate-500 text-[10px] font-black uppercase tracking-widest">
+                <span>Taxa de entrega</span>
+                <span>{zone ? `${deliveryPrice}$` : '--'}</span>
+              </div>
+              <div className="flex justify-between items-end pt-2.5 mt-1 border-t border-white/10">
+                <span className="text-[11px] font-black uppercase tracking-widest text-slate-400">Total</span>
+                <span className="text-3xl font-black text-white tracking-tighter">{total}<span className="text-red-600">$</span></span>
+              </div>
+            </div>
+
+            {isBelowMin && (
+              <p className="text-[11px] font-black text-amber-400 uppercase tracking-wider text-center leading-relaxed">
+                Pedido mínimo {minOrder}$ · faltam {minOrder - total}$
+              </p>
+            )}
+            {!isBelowMin && showZoneError && !zoneOk && (
+              <p className="text-[11px] font-bold text-red-400 text-center">Escolha a zona de entrega acima ↑</p>
+            )}
+            {!isBelowMin && !showZoneError && showGuestError && (!nameOk || !phoneOk) && (
+              <p className="text-[11px] font-bold text-red-400 text-center">Preencha o contacto acima ↑</p>
+            )}
+
+            <div className="flex gap-2">
+              <button
+                onClick={handlePrint}
+                aria-label="Imprimir cupão"
+                title="Imprimir cupão"
+                className="shrink-0 min-w-[56px] min-h-[56px] flex items-center justify-center bg-slate-800 hover:bg-slate-700 rounded-2xl text-slate-400 hover:text-white transition-all"
+              >
+                <Printer className="w-5 h-5" />
+              </button>
+              <button
+                onClick={handleFinalOrder}
+                disabled={cart.length === 0 || isBelowMin || vinti4Loading || checking || !acceptingOrders}
+                className={`flex-1 text-white font-black py-4 rounded-2xl flex items-center justify-center gap-2.5 transition-all active:scale-[0.98] shadow-xl disabled:opacity-50 ${
+                  paymentMethod === 'VINTI4'
+                    ? 'bg-red-600 hover:bg-red-500 shadow-red-900/20'
+                    : 'bg-green-600 hover:bg-green-500 shadow-green-900/20'
+                }`}
+              >
+                {checking && !vinti4Loading ? (
+                  <>
+                    <span className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                    A VERIFICAR...
+                  </>
+                ) : vinti4Loading ? (
+                  <>
+                    <span className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                    A PROCESSAR...
+                  </>
+                ) : !acceptingOrders ? (
+                  <><AlertCircle className="w-5 h-5" /> Não estamos a receber pedidos</>
+                ) : paymentMethod === 'VINTI4' ? (
+                  <><CreditCard className="w-5 h-5" /> {isBelowMin ? 'VALOR MÍNIMO NÃO ATINGIDO' : 'PAGAR COM VINTI4'}</>
+                ) : (
+                  <><MessageCircle className="w-5 h-5" /> {isBelowMin ? 'VALOR MÍNIMO NÃO ATINGIDO' : 'ENVIAR PEDIDO AGORA'}</>
+                )}
               </button>
             </div>
-          </div>
-
-          {cart.length > 0 && (
-            <div className="space-y-3 p-5 bg-slate-950/40 border border-slate-800 rounded-3xl mb-2">
-              <p className="text-xs font-black text-red-500 uppercase tracking-widest ml-1 flex items-center gap-2">
-                <UserIcon className="w-3.5 h-3.5" /> {user ? 'Contacto para o pedido' : 'Dados para Entrega'}
-              </p>
-              {user && (
-                <p className="text-xs font-bold text-slate-300 ml-1 truncate">Cliente: {user.name}</p>
-              )}
-              <div className={`grid ${user ? 'grid-cols-1' : 'grid-cols-2'} gap-3`}>
-                {!user && (
-                  <input
-                    type="text"
-                    placeholder="Seu Nome"
-                    aria-label="Seu nome"
-                    autoComplete="name"
-                    value={guestName}
-                    onChange={(e) => setGuestName(e.target.value)}
-                    className={`min-h-[48px] bg-slate-900 border ${showGuestError && !nameOk ? 'border-red-600' : 'border-slate-800'} rounded-2xl px-4 py-3 text-sm text-white outline-none focus:border-red-600`}
-                  />
-                )}
-                {needsPhone && (
-                  <input
-                    type="tel"
-                    inputMode="tel"
-                    placeholder="WhatsApp (7 dígitos)"
-                    aria-label="Número de WhatsApp"
-                    autoComplete="tel"
-                    value={guestPhone}
-                    onChange={(e) => setGuestPhone(e.target.value)}
-                    className={`min-h-[48px] bg-slate-900 border ${showGuestError && !phoneOk ? 'border-red-600' : 'border-slate-800'} rounded-2xl px-4 py-3 text-sm text-white outline-none focus:border-red-600`}
-                  />
-                )}
-              </div>
-              {showGuestError && (!nameOk || !phoneOk) && (
-                <p role="alert" className="text-xs font-bold text-red-400 ml-1">
-                  {!nameOk
-                    ? '* Escreva o seu nome (pelo menos 2 letras).'
-                    : !contactPhoneRaw.trim()
-                      ? '* Escreva o seu número de WhatsApp para a pizzaria poder contactar-lhe.'
-                      : '* O número de WhatsApp deve ter 7 dígitos (ex.: 991 23 45).'}
-                </p>
-              )}
-            </div>
-          )}
-
-          <button
-            onClick={handleFinalOrder}
-            disabled={cart.length === 0 || isBelowMin || vinti4Loading || checking || !acceptingOrders}
-            className={`w-full text-white font-black py-5 rounded-3xl flex items-center justify-center gap-3 transition-all active:scale-95 shadow-xl disabled:opacity-50 ${
-              paymentMethod === 'VINTI4'
-                ? 'bg-red-600 hover:bg-red-500 shadow-red-900/20'
-                : 'bg-green-600 hover:bg-green-500 shadow-green-900/20'
-            }`}
-          >
-            {checking && !vinti4Loading ? (
-              <>
-                <span className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                A VERIFICAR O PEDIDO...
-              </>
-            ) : vinti4Loading ? (
-              <>
-                <span className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                A PROCESSAR...
-              </>
-            ) : !acceptingOrders ? (
-              <><AlertCircle className="w-6 h-6" /> De momento não estamos a receber pedidos</>
-            ) : paymentMethod === 'VINTI4' ? (
-              <><CreditCard className="w-6 h-6" /> {isBelowMin ? 'VALOR MÍNIMO NÃO ATINGIDO' : 'PAGAR COM VINTI4'}</>
-            ) : (
-              <><MessageCircle className="w-6 h-6" /> {isBelowMin ? 'VALOR MÍNIMO NÃO ATINGIDO' : 'ENVIAR PEDIDO AGORA'}</>
-            )}
-          </button>
-        </div>
+          </footer>
+        )}
       </div>
     </div>
   );

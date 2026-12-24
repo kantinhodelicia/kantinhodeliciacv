@@ -2,7 +2,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { Product } from '../types';
 import { resolveSize, isValidPrice, sizeLabel } from '../utils/cart';
-import { Target, Pizza, Search, Heart, PlusCircle, Flame, Star, X, Coffee } from 'lucide-react';
+import { Target, Pizza, Search, Heart, Flame, Star, X, Coffee, ArrowRight } from 'lucide-react';
 
 interface ExtendedProduct extends Product {
   isPopular?: boolean;
@@ -46,6 +46,26 @@ const ProductImage: React.FC<{ src?: string; alt: string; drink?: boolean; class
   }
   return <img src={src} alt={alt} loading="lazy" onError={() => setFailed(true)} className={className} />;
 };
+
+/** Cartão fantasma (shimmer) enquanto o cardápio ainda não tem produtos. */
+const SkeletonCard: React.FC = () => (
+  <div className="flex flex-col rounded-[36px] md:rounded-[44px] border border-white/5 glass overflow-hidden">
+    <div className="skeleton aspect-[16/9] w-full" />
+    <div className="p-5 md:p-8 flex flex-col gap-4">
+      <div className="flex justify-between items-start gap-3">
+        <div className="skeleton h-6 w-40 rounded-xl" />
+        <div className="skeleton h-7 w-16 rounded-xl" />
+      </div>
+      <div className="skeleton h-4 w-full rounded-lg" />
+      <div className="skeleton h-4 w-2/3 rounded-lg" />
+      <div className="flex gap-2 pt-4 border-t border-white/5">
+        <div className="skeleton h-9 w-9 rounded-xl" />
+        <div className="skeleton h-9 w-9 rounded-xl" />
+        <div className="skeleton h-9 w-9 rounded-xl" />
+      </div>
+    </div>
+  </div>
+);
 
 const MenuList: React.FC<Props> = ({ products, selectedSize, onSelect, halfMode, halfSelection }) => {
   const [searchTerm, setSearchTerm] = useState('');
@@ -195,6 +215,7 @@ const MenuList: React.FC<Props> = ({ products, selectedSize, onSelect, halfMode,
                 >
                    <ProductImage src={p.image} alt={p.name} drink={isDrink} className="absolute inset-0 w-full h-full object-cover group-hover:scale-110 transition-all duration-700" />
                    <div className="absolute inset-0 bg-gradient-to-t from-black via-black/30 to-transparent" />
+                   <div className="absolute inset-0 bg-gradient-to-t from-orange-950/30 via-transparent to-amber-500/5 pointer-events-none mix-blend-soft-light" />
                    <div className="absolute bottom-5 left-5 right-5">
                       <h5 className="text-xl font-black text-white uppercase tracking-tight leading-none mb-1">{p.name}</h5>
                       {hs ? (
@@ -227,7 +248,12 @@ const MenuList: React.FC<Props> = ({ products, selectedSize, onSelect, halfMode,
 
       {/* Grid de Produtos */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-5 md:gap-8 pb-12">
-        {filteredProducts.length === 0 && (
+        {products.length === 0 && !searchTerm && !showFavoritesOnly && (
+          <>
+            {Array.from({ length: 4 }).map((_, i) => <SkeletonCard key={`sk-${i}`} />)}
+          </>
+        )}
+        {filteredProducts.length === 0 && (products.length > 0 || !!searchTerm || showFavoritesOnly) && (
           <div className="md:col-span-2 py-12 px-6 flex flex-col items-center text-center border-2 border-dashed border-slate-800 rounded-[32px]">
             {showFavoritesOnly ? <Heart className="w-10 h-10 text-slate-700 mb-4" /> : <Search className="w-10 h-10 text-slate-700 mb-4" />}
             <p className="text-slate-200 font-black text-base">
@@ -272,6 +298,8 @@ const MenuList: React.FC<Props> = ({ products, selectedSize, onSelect, halfMode,
               <div className="relative aspect-[16/9] overflow-hidden">
                  <ProductImage src={p.image} alt={p.name} drink={isDrink} className={`w-full h-full object-cover transition-transform duration-700 ${canOrder ? 'group-hover:scale-105' : ''}`} />
                  <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-transparent to-transparent opacity-80" />
+                 {/* Tom quente subtil para um look coerente e apetitoso em todas as fotos */}
+                 <div className="absolute inset-0 bg-gradient-to-t from-orange-950/25 via-transparent to-amber-500/5 pointer-events-none mix-blend-soft-light" />
                  <button
                    onClick={(e) => toggleFavorite(e, p.id)}
                    aria-pressed={isFav}
@@ -281,7 +309,7 @@ const MenuList: React.FC<Props> = ({ products, selectedSize, onSelect, halfMode,
                     <Heart className={`w-5 h-5 ${isFav ? 'fill-current text-red-500' : ''}`} />
                  </button>
                  <div className="absolute bottom-4 left-5 flex gap-2 flex-wrap">
-                    {p.isPopular && <div className="bg-red-600 px-3 py-1 rounded-lg text-xs font-black uppercase text-white shadow-lg"><Flame className="w-3.5 h-3.5 inline mr-1" /> Hot</div>}
+                    {p.isPopular && <div className="bg-gradient-to-r from-amber-500 via-orange-500 to-red-600 px-3 py-1 rounded-lg text-xs font-black uppercase text-white shadow-lg shadow-orange-900/30"><Flame className="w-3.5 h-3.5 inline mr-1" /> Hot</div>}
                     {p.isChefChoice && <div className="bg-slate-800 border border-blue-500/40 px-3 py-1 rounded-lg text-xs font-black uppercase text-blue-300 shadow-lg"><Star className="w-3.5 h-3.5 inline mr-1" /> Elite</div>}
                  </div>
                  {!isActive && (
@@ -302,7 +330,7 @@ const MenuList: React.FC<Props> = ({ products, selectedSize, onSelect, halfMode,
                   <div className="text-right flex-shrink-0">
                      {price !== undefined ? (
                        <>
-                         <p className="text-2xl md:text-3xl font-black text-white tracking-tighter">{price}<span className="text-red-600">$</span></p>
+                         <p className="text-2xl md:text-3xl font-black tracking-tighter"><span className="text-brand">{price}</span><span className="text-red-600">$</span></p>
                          <p className="text-xs font-bold text-slate-400 uppercase tracking-wider mt-0.5">{isDrink ? 'unidade' : sizeLabel(sizeToUse!)}</p>
                        </>
                      ) : (
@@ -333,7 +361,7 @@ const MenuList: React.FC<Props> = ({ products, selectedSize, onSelect, halfMode,
                             !has
                               ? 'bg-slate-900 border-slate-800 text-slate-600 line-through'
                               : current
-                                ? 'bg-red-600 border-red-500 text-white shadow-lg shadow-red-900/20'
+                                ? 'bg-brand border-orange-500/60 text-white shadow-lg shadow-orange-900/30'
                                 : 'bg-slate-800 border-slate-700 text-slate-300'
                           }`}
                         >
@@ -346,12 +374,19 @@ const MenuList: React.FC<Props> = ({ products, selectedSize, onSelect, halfMode,
                       )}
                    </div>
                    {!halfMode && canOrder && (
-                     <span className="min-w-[44px] min-h-[44px] flex items-center justify-center" aria-hidden="true">
-                       <PlusCircle className="w-9 h-9 text-slate-500 group-hover:text-red-600 transition-colors" />
+                     <span className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-[0.15em] text-slate-500 group-hover:text-orange-400 transition-colors" aria-hidden="true">
+                       Toque para adicionar
+                       <ArrowRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5" />
                      </span>
                    )}
                    {!halfMode && isActive && sizeUnavailable && (
                      <span className="text-xs font-black uppercase tracking-wider text-amber-300">Escolha outro tamanho</span>
+                   )}
+                   {halfMode && canOrder && (
+                     <span className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-[0.15em] text-slate-500 group-hover:text-orange-400 transition-colors" aria-hidden="true">
+                       Escolher metade
+                       <Target className="w-3.5 h-3.5" />
+                     </span>
                    )}
                 </div>
               </div>

@@ -854,7 +854,7 @@ const App: React.FC = () => {
               className={`flex-1 min-w-[150px] snap-center flex items-center justify-center gap-3 py-4.5 px-6 rounded-[26px] font-black text-[10px] uppercase tracking-[0.25em] transition-all duration-700 relative overflow-hidden group ${activeTab === tab ? 'text-white' : 'text-slate-500 hover:text-slate-200'}`}
             >
               {activeTab === tab && (
-                <div className="absolute inset-0 bg-gradient-to-r from-red-600 to-orange-600 animate-in fade-in zoom-in duration-500 shadow-lg shadow-red-900/40" />
+                <div className="absolute inset-0 bg-brand-h animate-in fade-in zoom-in duration-500 shadow-lg shadow-orange-900/40" />
               )}
               <span className="relative z-10 flex items-center gap-3">
                 {tab === 'PIZZAS' ? <Pizza className="w-4 h-4" /> : tab === 'BEBIDAS' ? <Coffee className="w-4 h-4" /> : tab === 'ZONES' ? <MapPin className="w-4 h-4" /> : <Sparkles className="w-4 h-4" />}
@@ -868,7 +868,7 @@ const App: React.FC = () => {
           <div className="relative bg-slate-900/30 backdrop-blur-xl p-1.5 rounded-[36px] border border-white/5 mb-14 overflow-hidden shadow-xl">
             {/* Sliding Indicator */}
             <div 
-              className="absolute top-1.5 bottom-1.5 rounded-[30px] bg-gradient-to-br from-red-600 via-red-500 to-orange-500 shadow-2xl shadow-red-900/50 transition-all duration-700 ease-[cubic-bezier(0.34,1.56,0.64,1)]"
+              className="absolute top-1.5 bottom-1.5 rounded-[30px] bg-brand shadow-2xl shadow-orange-900/50 transition-all duration-700 ease-[cubic-bezier(0.34,1.56,0.64,1)]"
               style={{
                 width: `calc((100% - 12px) / 3)`,
                 left: `calc(6px + ((${sizes.indexOf(selectedSize)}) * (100% - 12px) / 3))`

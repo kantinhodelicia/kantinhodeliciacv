@@ -2,6 +2,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { User } from '../types';
 import { User as UserIcon, LogOut, Award, ShieldAlert, Tv, ShoppingBag, ChevronDown, UserCircle } from 'lucide-react';
+import { BrandLogo } from './Auth/Login';
 
 interface Props {
   user: User | null;
@@ -56,7 +57,11 @@ const Header: React.FC<Props> = ({ user, cartCount, onLogin, onLogout, onOpenPro
       <div className="absolute inset-0 bg-gradient-to-b from-transparent via-slate-950/40 to-slate-950 z-[-1]"></div>
       
       {!backgroundUrl && (
-        <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[600px] h-[600px] bg-red-600/10 blur-[100px] -z-10 rounded-full animate-pulse"></div>
+        <>
+          <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[620px] h-[620px] bg-orange-600/12 blur-[110px] -z-10 rounded-full animate-pulse"></div>
+          <div className="absolute top-24 left-1/3 w-[340px] h-[340px] bg-amber-500/10 blur-[90px] -z-10 rounded-full"></div>
+          <div className="absolute bottom-0 right-1/4 w-[300px] h-[300px] bg-red-600/10 blur-[90px] -z-10 rounded-full"></div>
+        </>
       )}
       
       {/* Canto superior direito: perfil + carrinho */}
@@ -141,14 +146,18 @@ const Header: React.FC<Props> = ({ user, cartCount, onLogin, onLogout, onOpenPro
           </button>
         )}
 
-        <div className="mb-6 animate-in fade-in slide-in-from-bottom-4 duration-700">
+        <div className="mb-6 flex flex-col items-center animate-in fade-in slide-in-from-bottom-4 duration-700">
+           <div className="relative mb-4 inline-grid place-items-center">
+             <div className="absolute inset-0 -m-4 rounded-[36px] bg-gradient-to-br from-amber-500/40 to-red-600/40 blur-2xl animate-pulse" />
+             <BrandLogo className="relative w-16 h-16 md:w-20 md:h-20 drop-shadow-[0_12px_24px_rgba(0,0,0,0.55)]" />
+           </div>
            <h1 className="text-6xl md:text-8xl font-bold font-crimson tracking-tight text-white mb-2 text-center drop-shadow-[0_10px_10px_rgba(0,0,0,0.5)]">
-            KANTINHO <span className="text-red-600">DELÍCIA</span>
+            KANTINHO <span className="bg-gradient-to-r from-amber-400 via-orange-500 to-red-600 bg-clip-text text-transparent">DELÍCIA</span>
           </h1>
           <div className="flex items-center justify-center gap-4">
-            <div className="h-px w-8 bg-red-600/50"></div>
+            <div className="h-px w-8 bg-gradient-to-r from-transparent to-amber-500/60"></div>
             <p className="text-slate-200 font-black tracking-[0.3em] text-[10px] uppercase drop-shadow-md">Artesanal & Premium</p>
-            <div className="h-px w-8 bg-red-600/50"></div>
+            <div className="h-px w-8 bg-gradient-to-l from-transparent to-amber-500/60"></div>
           </div>
         </div>
         
