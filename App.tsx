@@ -279,6 +279,12 @@ const App: React.FC = () => {
       const serverMin = (settings as any).min_order_cve;
       if (typeof serverMin === 'number' && serverMin >= 0) setMinOrder(serverMin);
       if (typeof (settings as any).accepting_orders === 'boolean') setAcceptingOrders((settings as any).accepting_orders);
+      // Studio/Live: fonte da verdade é o servidor (o admin grava lá). stream/hora podem ser limpos (null => vazio);
+      // o fundo do site só é substituído quando há valor (para nunca ficar sem imagem).
+      const sx = settings as any;
+      if (typeof sx.header_bg === 'string' && sx.header_bg.trim()) setHeaderBg(sx.header_bg);
+      setStreamUrl(typeof sx.stream_url === 'string' ? sx.stream_url : '');
+      setScheduledStartTime(typeof sx.scheduled_start_time === 'string' ? sx.scheduled_start_time : '');
     } catch (err) {
       console.error('Erro ao ler definições da loja', err);
     }

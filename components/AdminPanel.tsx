@@ -166,7 +166,7 @@ const AdminPanel: React.FC<Props> = ({
   }, []);
 
   // admin_update_settings exige todos os campos: lê as definições atuais e reenvia, mudando só os extras.
-  const saveSettings = async (extra: { box_fee_cve?: number; min_order_cve?: number; accepting_orders?: boolean; fiscal_name?: string; nif?: string; fiscal_address?: string; fiscal_phone?: string }): Promise<string | null> => {
+  const saveSettings = async (extra: { box_fee_cve?: number; min_order_cve?: number; accepting_orders?: boolean; fiscal_name?: string; nif?: string; fiscal_address?: string; fiscal_phone?: string; stream_url?: string; header_bg?: string; scheduled_start_time?: string }): Promise<string | null> => {
     const { data: s, error: readError } = await supabase.from('restaurant_settings').select('*').eq('id', 1).single();
     if (readError || !s) return `Não foi possível ler as definições: ${readError ? translateError(readError.message) : 'sem dados'}`;
     const { error } = await supabase.rpc('admin_update_settings', {
@@ -297,11 +297,24 @@ const AdminPanel: React.FC<Props> = ({
     setIsAddingProduct(false);
   };
 
+  const [savingStudio, setSavingStudio] = useState(false);
   const handleSaveStudio = async () => {
+    if (savingStudio) return;
+    setSavingStudio(true);
+    const err = await saveSettings({
+      stream_url: tempStreamUrl.trim(),
+      header_bg: tempHeaderBg.trim(),
+      scheduled_start_time: tempStartTime || '',
+    });
+    setSavingStudio(false);
+    if (err) {
+      showAdminToast(`Não foi possível guardar: ${err}`, 'error');
+      return;
+    }
     onUpdateHeaderBg(tempHeaderBg);
     onUpdateStreamUrl(tempStreamUrl);
     onUpdateScheduledStartTime(tempStartTime);
-    showAdminToast("Studio atualizado só neste navegador (ainda não é gravado no servidor)", "info");
+    showAdminToast('Studio guardado no servidor — os clientes já veem a Live.', 'success');
   };
 
   const [newAccessCode, setNewAccessCode] = useState('');
@@ -641,9 +654,10 @@ const AdminPanel: React.FC<Props> = ({
               </div>
               <button
                 onClick={handleSaveStudio}
-                className="w-full md:w-auto btn-brand text-white px-8 md:px-10 py-4 md:py-5 rounded-[20px] md:rounded-[24px] font-black text-[11px] uppercase tracking-widest flex justify-center items-center gap-3 shadow-2xl shadow-orange-900/30 active:scale-[0.98] transition-all"
+                disabled={savingStudio}
+                className="w-full md:w-auto btn-brand text-white px-8 md:px-10 py-4 md:py-5 rounded-[20px] md:rounded-[24px] font-black text-[11px] uppercase tracking-widest flex justify-center items-center gap-3 shadow-2xl shadow-orange-900/30 active:scale-[0.98] transition-all disabled:opacity-60"
               >
-                <MonitorPlay className="w-4 h-4" /> Atualizar Live
+                <MonitorPlay className="w-4 h-4" /> {savingStudio ? 'A guardar…' : 'Atualizar Live'}
               </button>
             </div>
 
