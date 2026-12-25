@@ -2,12 +2,19 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { Product } from '../types';
 import { resolveSize, isValidPrice, sizeLabel } from '../utils/cart';
-import { Target, Pizza, Search, Heart, Flame, Star, X, Coffee, ArrowRight } from 'lucide-react';
+import { Target, Pizza, Search, Heart, Flame, Star, X, Coffee, ArrowRight, Expand } from 'lucide-react';
 
 interface ExtendedProduct extends Product {
   isPopular?: boolean;
   isChefChoice?: boolean;
   image?: string;
+}
+
+interface ReviewRow {
+  rating: number;
+  comment?: string | null;
+  author_name?: string | null;
+  created_at: string;
 }
 
 interface Props {
@@ -16,6 +23,12 @@ interface Props {
   onSelect: (p: Product, s: string) => void;
   halfMode?: boolean;
   halfSelection?: { left?: Product; right?: Product };
+  /** Resumo de avaliações por id de produto. */
+  ratings?: Record<string, { avg: number; count: number }>;
+  /** Envia uma avaliação; devolve mensagem de erro ou null em sucesso. */
+  onSubmitReview?: (productId: string, rating: number, comment: string, name: string) => Promise<string | null>;
+  /** Lista as avaliações de um produto. */
+  fetchReviews?: (productId: string) => Promise<ReviewRow[]>;
 }
 
 interface FlyParticle {
@@ -67,7 +80,7 @@ const SkeletonCard: React.FC = () => (
   </div>
 );
 
-const MenuList: React.FC<Props> = ({ products, selectedSize, onSelect, halfMode, halfSelection }) => {
+const MenuList: React.FC<Props> = ({ products, selectedSize, onSelect, halfMode, halfSelection, ratings = {}, onSubmitReview, fetchReviews }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [showFavoritesOnly, setShowFavoritesOnly] = useState(false);
   const [favorites, setFavorites] = useState<string[]>(() => {
@@ -82,6 +95,39 @@ const MenuList: React.FC<Props> = ({ products, selectedSize, onSelect, halfMode,
   const [flyParticles, setFlyParticles] = useState<FlyParticle[]>([]);
   const [pressedId, setPressedId] = useState<string | null>(null);
   const [sizeNotice, setSizeNotice] = useState<string | null>(null);
+  // Foto ampliada (lightbox) ao tocar na lupa do produto.
+  const [lightbox, setLightbox] = useState<{ id: string; src: string; name: string } | null>(null);
+  // Avaliações dentro da foto ampliada.
+  const [reviews, setReviews] = useState<ReviewRow[]>([]);
+  const [reviewsLoading, setReviewsLoading] = useState(false);
+  const [myRating, setMyRating] = useState(0);
+  const [myComment, setMyComment] = useState('');
+  const [myName, setMyName] = useState('');
+  const [submittingReview, setSubmittingReview] = useState(false);
+  const [reviewMsg, setReviewMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!lightbox || !fetchReviews) { setReviews([]); return; }
+    setMyRating(0); setMyComment(''); setMyName(''); setReviewMsg(null);
+    setReviewsLoading(true);
+    let alive = true;
+    fetchReviews(lightbox.id)
+      .then(r => { if (alive) setReviews(r); })
+      .finally(() => { if (alive) setReviewsLoading(false); });
+    return () => { alive = false; };
+  }, [lightbox, fetchReviews]);
+
+  const handleSubmitReview = async () => {
+    if (!lightbox || !onSubmitReview) return;
+    if (myRating < 1) { setReviewMsg('Escolhe uma nota (1 a 5 estrelas).'); return; }
+    setSubmittingReview(true);
+    const err = await onSubmitReview(lightbox.id, myRating, myComment.trim(), myName.trim());
+    setSubmittingReview(false);
+    if (err) { setReviewMsg('Não foi possível enviar. Tenta de novo.'); return; }
+    setReviewMsg('Obrigado pela tua avaliação! 🙌');
+    setMyRating(0); setMyComment(''); setMyName('');
+    if (fetchReviews) { const r = await fetchReviews(lightbox.id); setReviews(r); }
+  };
 
   useEffect(() => {
     localStorage.setItem('kd_favorites', JSON.stringify(favorites));
@@ -279,6 +325,7 @@ const MenuList: React.FC<Props> = ({ products, selectedSize, onSelect, halfMode,
           const sizeToUse = resolveSize(p, selectedSize);
           const sizeUnavailable = !sizeToUse;
           const price = sizeToUse ? p.prices[sizeToUse] : undefined;
+          const rating = ratings[String(p.id)];
 
           const isActive = p.isActive !== false;
           const isFav = favorites.includes(p.id);
@@ -308,6 +355,15 @@ const MenuList: React.FC<Props> = ({ products, selectedSize, onSelect, halfMode,
                  >
                     <Heart className={`w-5 h-5 ${isFav ? 'fill-current text-red-500' : ''}`} />
                  </button>
+                 {p.image && (
+                   <button
+                     onClick={(e) => { e.stopPropagation(); setLightbox({ id: String(p.id), src: p.image!, name: p.name }); }}
+                     aria-label={`Ver foto de ${p.name}`}
+                     className="absolute bottom-3 right-3 min-w-[48px] min-h-[48px] flex items-center justify-center bg-black/50 backdrop-blur-xl rounded-2xl border border-white/10 text-white hover:text-orange-400 transition-all z-10"
+                   >
+                      <Expand className="w-5 h-5" />
+                   </button>
+                 )}
                  <div className="absolute bottom-4 left-5 flex gap-2 flex-wrap">
                     {p.isPopular && <div className="bg-gradient-to-r from-amber-500 via-orange-500 to-red-600 px-3 py-1 rounded-lg text-xs font-black uppercase text-white shadow-lg shadow-orange-900/30"><Flame className="w-3.5 h-3.5 inline mr-1" /> Hot</div>}
                     {p.isChefChoice && <div className="bg-slate-800 border border-blue-500/40 px-3 py-1 rounded-lg text-xs font-black uppercase text-blue-300 shadow-lg"><Star className="w-3.5 h-3.5 inline mr-1" /> Elite</div>}
@@ -338,6 +394,13 @@ const MenuList: React.FC<Props> = ({ products, selectedSize, onSelect, halfMode,
                      )}
                   </div>
                 </div>
+                {rating && rating.count > 0 && (
+                  <div className="flex items-center gap-1.5 mb-3 -mt-1">
+                    <Star className="w-4 h-4 text-yellow-500 fill-current" />
+                    <span className="text-sm font-black text-slate-200">{rating.avg.toFixed(1)}</span>
+                    <span className="text-xs font-medium text-slate-500">({rating.count})</span>
+                  </div>
+                )}
                 <p className="text-sm text-slate-400 font-medium leading-relaxed mb-5 flex-1">{p.description}</p>
                 {isActive && sizeUnavailable && p.category === 'PIZZAS' && otherSizes.length > 0 && (
                   <p className="text-sm font-bold text-amber-300 mb-4">
@@ -402,6 +465,115 @@ const MenuList: React.FC<Props> = ({ products, selectedSize, onSelect, halfMode,
           </div>
         </div>
       ))}
+
+      {/* Foto ampliada + avaliações */}
+      {lightbox && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`${lightbox.name} — foto e avaliações`}
+          onClick={() => setLightbox(null)}
+          className="fixed inset-0 z-[1100] bg-black/90 backdrop-blur-sm flex items-start sm:items-center justify-center p-3 sm:p-6 overflow-y-auto animate-in fade-in duration-200"
+        >
+          <button
+            onClick={() => setLightbox(null)}
+            aria-label="Fechar"
+            className="fixed top-5 right-5 min-w-[48px] min-h-[48px] flex items-center justify-center rounded-2xl bg-white/10 text-white hover:bg-white/20 transition-all z-10"
+          >
+            <X className="w-6 h-6" />
+          </button>
+
+          <div className="w-full max-w-2xl my-auto" onClick={(e) => e.stopPropagation()}>
+            <img src={lightbox.src} alt={lightbox.name} className="w-full max-h-[45vh] object-contain rounded-[28px] shadow-2xl" />
+            <h3 className="mt-4 text-center text-lg font-black text-white uppercase tracking-tight">{lightbox.name}</h3>
+
+            {/* Resumo das avaliações */}
+            {(() => {
+              const r = ratings[lightbox.id];
+              if (!r || r.count === 0) {
+                return <p className="mt-2 text-center text-xs font-medium text-slate-400">Ainda sem avaliações. Sê o primeiro!</p>;
+              }
+              return (
+                <div className="mt-2 flex items-center justify-center gap-2">
+                  <div className="flex">
+                    {[1, 2, 3, 4, 5].map(n => (
+                      <Star key={n} className={`w-4 h-4 ${n <= Math.round(r.avg) ? 'text-yellow-500 fill-current' : 'text-slate-600'}`} />
+                    ))}
+                  </div>
+                  <span className="text-sm font-black text-white">{r.avg.toFixed(1)}</span>
+                  <span className="text-xs text-slate-400">({r.count})</span>
+                </div>
+              );
+            })()}
+
+            {/* Deixar avaliação */}
+            {onSubmitReview && (
+              <div className="mt-5 glass border border-white/10 rounded-[24px] p-5">
+                <p className="text-xs font-black text-slate-300 uppercase tracking-widest mb-3">Deixa a tua avaliação</p>
+                <div className="flex items-center gap-1 mb-3" role="radiogroup" aria-label="Nota em estrelas">
+                  {[1, 2, 3, 4, 5].map(n => (
+                    <button
+                      key={n}
+                      type="button"
+                      onClick={() => setMyRating(n)}
+                      aria-label={`${n} ${n > 1 ? 'estrelas' : 'estrela'}`}
+                      aria-pressed={myRating === n}
+                      className="min-w-[44px] min-h-[44px] flex items-center justify-center"
+                    >
+                      <Star className={`w-7 h-7 transition-colors ${n <= myRating ? 'text-yellow-500 fill-current' : 'text-slate-600 hover:text-yellow-500/60'}`} />
+                    </button>
+                  ))}
+                </div>
+                <input
+                  type="text"
+                  value={myName}
+                  onChange={(e) => setMyName(e.target.value)}
+                  placeholder="O teu nome (opcional)"
+                  maxLength={60}
+                  className="w-full mb-2 bg-slate-900/60 border border-slate-700 rounded-2xl min-h-[44px] px-4 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-orange-500/50"
+                />
+                <textarea
+                  value={myComment}
+                  onChange={(e) => setMyComment(e.target.value)}
+                  placeholder="Um comentário (opcional)"
+                  maxLength={400}
+                  rows={2}
+                  className="w-full bg-slate-900/60 border border-slate-700 rounded-2xl p-3 text-sm text-white placeholder:text-slate-500 resize-none focus:outline-none focus:border-orange-500/50"
+                />
+                {reviewMsg && <p className="mt-2 text-xs font-bold text-amber-300">{reviewMsg}</p>}
+                <button
+                  onClick={handleSubmitReview}
+                  disabled={submittingReview}
+                  className="mt-3 w-full btn-brand min-h-[48px] rounded-2xl text-white text-xs font-black uppercase tracking-widest shadow-lg shadow-orange-900/30 active:scale-[0.98] transition-all disabled:opacity-60"
+                >
+                  {submittingReview ? 'A enviar…' : 'Enviar avaliação'}
+                </button>
+              </div>
+            )}
+
+            {/* Lista de avaliações */}
+            <div className="mt-5 space-y-3 pb-6">
+              {reviewsLoading ? (
+                <p className="text-center text-xs text-slate-500">A carregar avaliações…</p>
+              ) : (
+                reviews.map((rv, i) => (
+                  <div key={i} className="glass border border-white/5 rounded-2xl p-4">
+                    <div className="flex items-center justify-between mb-1">
+                      <div className="flex">
+                        {[1, 2, 3, 4, 5].map(n => (
+                          <Star key={n} className={`w-3.5 h-3.5 ${n <= rv.rating ? 'text-yellow-500 fill-current' : 'text-slate-600'}`} />
+                        ))}
+                      </div>
+                      <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">{rv.author_name || 'Cliente'}</span>
+                    </div>
+                    {rv.comment && <p className="text-sm text-slate-300 font-medium leading-snug">{rv.comment}</p>}
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

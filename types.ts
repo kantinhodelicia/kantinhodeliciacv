@@ -60,6 +60,8 @@ export interface MyOrder {
   status: OrderStatus;
   paymentMethod?: 'DINHEIRO' | 'CARTAO' | 'USDT' | 'VINTI4';
   zoneName?: string;
+  /** Telefone usado no pedido — permite consultar o estado ao vivo (RPC get_web_order_status). */
+  phone?: string;
 }
 
 export type OrderStatus = 'RECEBIDO' | 'PREPARO' | 'PRONTO' | 'ENTREGUE' | 'CONCLUIDO' | 'CANCELADO';

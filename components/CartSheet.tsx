@@ -3,7 +3,7 @@ import React, { useState, useMemo } from 'react';
 import { CartItem, DeliveryZone, User, Extra, Product } from '../types';
 import { EXTRAS } from '../constants';
 import { computeTotals, DEFAULT_MIN_ORDER_CVE, normalizeCvPhone, sizeLabel, PICKUP_ZONE } from '../utils/cart';
-import { X, Trash2, Plus, Minus, Printer, MessageCircle, CheckCircle2, ShoppingBag, PlusCircle, ChevronUp, Package, Info, AlertCircle, Zap, MapPin, Banknote, CreditCard, Search, User as UserIcon } from 'lucide-react';
+import { X, Trash2, Plus, Minus, Printer, MessageCircle, CheckCircle2, ShoppingBag, PlusCircle, ChevronUp, Package, Info, AlertCircle, Zap, MapPin, Banknote, CreditCard, Search, User as UserIcon, Clock, Ticket } from 'lucide-react';
 
 type PaymentMethod = 'DINHEIRO' | 'CARTAO' | 'USDT' | 'VINTI4';
 
@@ -33,9 +33,13 @@ interface Props {
   onDismissNotices?: () => void;
   /** Relê o cardápio/definições e revalida o carrinho antes de enviar. */
   onBeforeSend?: () => Promise<{ ok: boolean; total: number; messages: string[] }>;
+  /** Cupão de desconto aplicado (pré-visualização; o servidor valida ao gravar). */
+  appliedCoupon?: { code: string; discount: number } | null;
+  onApplyCoupon?: (code: string, subtotal: number) => Promise<{ ok: boolean; discount?: number; reason?: string; min?: number }>;
+  onRemoveCoupon?: () => void;
 }
 
-const CartSheet: React.FC<Props> = ({ cart, products, zone, notes, onNotesChange, onClose, onUpdateQty, onRemove, onToggleExtra, onToggleBox, clearCart, user, onOrderComplete, boxPrice = 100, minOrder = DEFAULT_MIN_ORDER_CVE, acceptingOrders = true, onAddProduct, notices = [], onDismissNotices, onBeforeSend, zones = [], onSelectZone }) => {
+const CartSheet: React.FC<Props> = ({ cart, products, zone, notes, onNotesChange, onClose, onUpdateQty, onRemove, onToggleExtra, onToggleBox, clearCart, user, onOrderComplete, boxPrice = 100, minOrder = DEFAULT_MIN_ORDER_CVE, acceptingOrders = true, onAddProduct, notices = [], onDismissNotices, onBeforeSend, zones = [], onSelectZone, appliedCoupon = null, onApplyCoupon, onRemoveCoupon }) => {
   const [expandedExtras, setExpandedExtras] = useState<Set<string>>(new Set());
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('DINHEIRO');
   // Dados de contacto ficam guardados no aparelho para o próximo pedido (o carrinho desmonta ao fechar).
@@ -56,9 +60,19 @@ const CartSheet: React.FC<Props> = ({ cart, products, zone, notes, onNotesChange
   const nameOk = !!user || guestName.trim().length >= 2;
   const phoneOk = !!contactPhone;
   const zoneOk = !!zone;
+  // Retirada na loja vs. entrega — para mostrar o tempo estimado certo.
+  const isPickupZone = !!zone && (zone.id === PICKUP_ZONE.id || zone.name === PICKUP_ZONE.name);
+  const PICKUP_ETA = '20–30 min';
+  const DELIVERY_ETA = '30–45 min';
+  // Usa o tempo específico da zona quando existe; senão, uma estimativa geral.
+  const deliveryEtaText = zone && zone.time && zone.time.trim() ? zone.time.trim() : DELIVERY_ETA;
   const [vinti4Loading, setVinti4Loading] = useState(false);
   const [checking, setChecking] = useState(false);
   const sendingRef = React.useRef(false);
+  // Cupão de desconto
+  const [couponInput, setCouponInput] = useState('');
+  const [couponMsg, setCouponMsg] = useState<string | null>(null);
+  const [couponLoading, setCouponLoading] = useState(false);
 
   const hasPizza = cart.some(i => i.needsBox);
   const hasDrink = cart.some(i => !i.needsBox);
@@ -89,7 +103,29 @@ const CartSheet: React.FC<Props> = ({ cart, products, zone, notes, onNotesChange
   const total = displayedTotal;
   const itemCount = cart.reduce((s, i) => s + i.quantity, 0);
 
+  // Desconto do cupão (pré-visualização; o servidor é a autoridade). Nunca passa o subtotal.
+  const discount = appliedCoupon ? Math.min(appliedCoupon.discount, subtotal) : 0;
+  const totalWithDiscount = Math.max(0, total - discount);
+  // O pedido mínimo é sobre o total antes do desconto (igual à verificação no servidor/App).
   const isBelowMin = total < minOrder;
+
+  const handleApplyCoupon = async () => {
+    if (!onApplyCoupon) return;
+    const code = couponInput.trim();
+    if (!code) { setCouponMsg('Escreve um código.'); return; }
+    setCouponLoading(true);
+    setCouponMsg(null);
+    const r = await onApplyCoupon(code, subtotal);
+    setCouponLoading(false);
+    if (r.ok) {
+      setCouponMsg(null);
+      setCouponInput('');
+    } else if (r.reason === 'MINIMO') {
+      setCouponMsg(`Este cupão precisa de um subtotal de ${r.min}$.`);
+    } else {
+      setCouponMsg('Código inválido ou expirado.');
+    }
+  };
 
   const handlePrint = () => {
     const printArea = document.getElementById('print-area');
@@ -147,10 +183,11 @@ const CartSheet: React.FC<Props> = ({ cart, products, zone, notes, onNotesChange
           <div style="display: flex; justify-content: space-between;"><span>SUBTOTAL:</span> <span>${subtotal}$</span></div>
           ${boxesPrice > 0 ? `<div style="display: flex; justify-content: space-between;"><span>EMBALAGENS:</span> <span>${boxesPrice}$</span></div>` : ''}
           <div style="display: flex; justify-content: space-between;"><span>ENTREGA:</span> <span>${deliveryPrice}$</span></div>
-          
+          ${discount > 0 ? `<div style="display: flex; justify-content: space-between;"><span>DESCONTO${appliedCoupon ? ` (${esc(appliedCoupon.code)})` : ''}:</span> <span>-${discount}$</span></div>` : ''}
+
           <div style="display: flex; justify-content: space-between; font-size: 18px; font-weight: bold; border-top: 2px solid black; padding-top: 5px; margin-top: 8px;">
             <span>TOTAL:</span>
-            <span>${total}$</span>
+            <span>${totalWithDiscount}$</span>
           </div>
         </div>
 
@@ -205,6 +242,7 @@ const CartSheet: React.FC<Props> = ({ cart, products, zone, notes, onNotesChange
     msg += `--------------------------------\n`;
     if (boxesPrice > 0) msg += `📦 *Caixas:* ${boxesPrice}$\n`;
     if (zone) msg += `🚚 *Entrega:* ${deliveryPrice}$\n`;
+    if (discount > 0) msg += `🎟️ *Desconto${appliedCoupon ? ` (${appliedCoupon.code})` : ''}:* -${discount}$\n`;
     msg += `\n🔥 *TOTAL A PAGAR: ${total}$*\n`;
     msg += `--------------------------------`;
 
@@ -520,7 +558,10 @@ const CartSheet: React.FC<Props> = ({ cart, products, zone, notes, onNotesChange
                             pSel ? 'bg-brand border-transparent text-white shadow-lg shadow-orange-900/30' : 'bg-slate-800/50 border-slate-700 text-slate-200 hover:border-slate-600'
                           }`}
                         >
-                          <span className="text-sm font-black flex items-center gap-2"><Package className="w-4 h-4" /> Retirada na loja</span>
+                          <span className="flex flex-col items-start">
+                            <span className="text-sm font-black flex items-center gap-2"><Package className="w-4 h-4" /> Retirada na loja</span>
+                            <span className={`text-[11px] font-bold flex items-center gap-1 mt-0.5 ml-6 ${pSel ? 'text-white/80' : 'text-slate-400'}`}><Clock className="w-3 h-3" /> Pronto em ~{PICKUP_ETA}</span>
+                          </span>
                           <span className={`text-xs font-bold ${pSel ? 'text-white/80' : 'text-slate-400'}`}>Grátis</span>
                         </button>
                       );
@@ -531,9 +572,14 @@ const CartSheet: React.FC<Props> = ({ cart, products, zone, notes, onNotesChange
 
                     {zone && zone.id !== PICKUP_ZONE.id && (
                       <div className="flex items-center justify-between gap-2 bg-orange-500/10 border border-orange-500/30 rounded-2xl px-4 py-2.5">
-                        <span className="text-sm font-black text-white flex items-center gap-2 min-w-0">
-                          <MapPin className="w-4 h-4 text-orange-400 flex-shrink-0" />
-                          <span className="truncate">{zone.name}</span>
+                        <span className="flex flex-col min-w-0">
+                          <span className="text-sm font-black text-white flex items-center gap-2 min-w-0">
+                            <MapPin className="w-4 h-4 text-orange-400 flex-shrink-0" />
+                            <span className="truncate">{zone.name}</span>
+                          </span>
+                          <span className="text-[11px] font-bold text-orange-300/80 flex items-center gap-1 mt-0.5 ml-6">
+                            <Clock className="w-3 h-3" /> {deliveryEtaText}
+                          </span>
                         </span>
                         <span className="text-xs font-black text-orange-400 flex-shrink-0">{zone.price > 0 ? `+${zone.price}$` : 'Grátis'}</span>
                       </div>
@@ -676,6 +722,55 @@ const CartSheet: React.FC<Props> = ({ cart, products, zone, notes, onNotesChange
                 </div>
               </section>
 
+              {/* ===== CÓDIGO DE DESCONTO ===== */}
+              {onApplyCoupon && (
+                <section>
+                  <SectionTitle icon={<Ticket className="w-3.5 h-3.5 text-orange-400" />}>Código de desconto</SectionTitle>
+                  {appliedCoupon ? (
+                    <div className="flex items-center justify-between gap-2 bg-green-600/10 border border-green-500/30 rounded-2xl px-4 py-3">
+                      <span className="flex items-center gap-2 min-w-0">
+                        <CheckCircle2 className="w-5 h-5 text-green-400 flex-shrink-0" />
+                        <span className="min-w-0">
+                          <span className="block text-sm font-black text-green-300 truncate">{appliedCoupon.code}</span>
+                          <span className="block text-[11px] font-bold text-green-400/80">−{discount}$ de desconto</span>
+                        </span>
+                      </span>
+                      {onRemoveCoupon && (
+                        <button
+                          onClick={() => { onRemoveCoupon(); setCouponMsg(null); }}
+                          aria-label="Remover cupão"
+                          className="min-w-[40px] min-h-[40px] flex items-center justify-center text-slate-400 hover:text-red-400 rounded-xl transition-colors"
+                        >
+                          <X className="w-5 h-5" />
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      <div className="flex gap-2">
+                        <input
+                          type="text"
+                          value={couponInput}
+                          onChange={(e) => { setCouponInput(e.target.value.toUpperCase()); setCouponMsg(null); }}
+                          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleApplyCoupon(); } }}
+                          placeholder="Ex.: PROMO10"
+                          aria-label="Código de desconto"
+                          className="flex-1 min-h-[48px] bg-slate-900 border border-slate-800 rounded-2xl px-4 text-sm text-white uppercase outline-none focus:border-orange-500 transition-colors placeholder:text-slate-600 placeholder:normal-case"
+                        />
+                        <button
+                          onClick={handleApplyCoupon}
+                          disabled={couponLoading}
+                          className="shrink-0 min-h-[48px] px-5 rounded-2xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-black uppercase tracking-widest transition-all disabled:opacity-60"
+                        >
+                          {couponLoading ? '...' : 'Aplicar'}
+                        </button>
+                      </div>
+                      {couponMsg && <p className="text-xs font-bold text-amber-400 ml-1">{couponMsg}</p>}
+                    </div>
+                  )}
+                </section>
+              )}
+
               {/* ===== NOTAS ===== */}
               <section>
                 <SectionTitle icon={<Info className="w-3.5 h-3.5 text-orange-400" />}>Instruções especiais</SectionTitle>
@@ -708,9 +803,21 @@ const CartSheet: React.FC<Props> = ({ cart, products, zone, notes, onNotesChange
                 <span>Taxa de entrega</span>
                 <span>{zone ? `${deliveryPrice}$` : '--'}</span>
               </div>
+              {zone && (
+                <div className="flex justify-between text-slate-500 text-[10px] font-black uppercase tracking-widest">
+                  <span className="flex items-center gap-1"><Clock className="w-3 h-3" /> {isPickupZone ? 'Pronto em' : 'Entrega estimada'}</span>
+                  <span className="text-orange-400">{isPickupZone ? `~${PICKUP_ETA}` : `~${deliveryEtaText}`}</span>
+                </div>
+              )}
+              {discount > 0 && (
+                <div className="flex justify-between text-green-400 text-[10px] font-black uppercase tracking-widest">
+                  <span className="flex items-center gap-1"><Ticket className="w-3 h-3" /> Desconto {appliedCoupon ? `(${appliedCoupon.code})` : ''}</span>
+                  <span>−{discount}$</span>
+                </div>
+              )}
               <div className="flex justify-between items-end pt-2.5 mt-1 border-t border-white/10">
                 <span className="text-[11px] font-black uppercase tracking-widest text-slate-400">Total</span>
-                <span className="text-3xl font-black text-white tracking-tighter">{total}<span className="text-red-600">$</span></span>
+                <span className="text-3xl font-black text-white tracking-tighter">{totalWithDiscount}<span className="text-red-600">$</span></span>
               </div>
             </div>
 

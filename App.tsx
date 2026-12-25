@@ -1,6 +1,6 @@
 
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { PizzaSize, CartItem, Product, DeliveryZone, User, Extra, SaleRecord, OrderStatus } from './types';
+import { PizzaSize, CartItem, Product, DeliveryZone, User, Extra, SaleRecord, OrderStatus, MyOrder } from './types';
 import { PIZZAS as DEFAULT_PIZZAS, DRINKS as DEFAULT_DRINKS, ZONES as DEFAULT_ZONES } from './constants';
 import { useAuth } from './contexts/AuthContext';
 import Header from './components/Header';
@@ -17,9 +17,16 @@ import AdminLogin from './components/AdminLogin';
 import LiveModal from './components/LiveModal';
 import AuthWrapper from './components/Auth/AuthWrapper';
 import OrderSuccessModal from './components/OrderSuccessModal';
-import { Download, ShoppingBag, Gamepad2, Sparkles, Award, Lock, ShieldAlert, X, Tv, MapPin, Pizza, Coffee } from 'lucide-react';
+import { Download, ShoppingBag, Gamepad2, Sparkles, Award, Lock, ShieldAlert, X, Tv, MapPin, Pizza, Coffee, RotateCcw } from 'lucide-react';
 import { supabase } from './lib/supabase';
 import { revalidateCart, computeTotals, resolveSize, isValidPrice, sizeLabel, DEFAULT_MIN_ORDER_CVE } from './utils/cart';
+
+// Nível de fidelidade a partir dos pontos acumulados (#15).
+const loyaltyLevel = (points: number): 'BRONZE' | 'PRATA' | 'OURO' | 'DIAMANTE' =>
+  points >= 4000 ? 'DIAMANTE' : points >= 1500 ? 'OURO' : points >= 500 ? 'PRATA' : 'BRONZE';
+// Pontos necessários para o próximo nível (null quando já está no máximo).
+const nextLevelAt = (points: number): number | null =>
+  points < 500 ? 500 : points < 1500 ? 1500 : points < 4000 ? 4000 : null;
 
 const App: React.FC = () => {
   const { user: authUser, firebaseUser, loading: authLoading, signOut } = useAuth();
@@ -130,6 +137,28 @@ const App: React.FC = () => {
   // Avisos da revalidação do carrinho (itens retirados / preços atualizados).
   useEffect(() => { cartRef.current = cart; }, [cart]);
   const [cartNotices, setCartNotices] = useState<string[]>([]);
+
+  // Último pedido guardado neste aparelho (para "Repetir último pedido"). Só no dispositivo do cliente.
+  const [lastOrderItems, setLastOrderItems] = useState<CartItem[]>(() => {
+    try {
+      const saved = localStorage.getItem('kd_last_cart');
+      const parsed = saved ? JSON.parse(saved) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
+
+  // Pedidos deste aparelho (para "Repetir" e para o estado ao vivo). Só no dispositivo do cliente.
+  const [myOrders, setMyOrders] = useState<MyOrder[]>(() => {
+    try {
+      const saved = localStorage.getItem('kd_my_orders');
+      const parsed = saved ? JSON.parse(saved) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
 
   const [orderNotes, setOrderNotes] = useState<string>(() => {
     return localStorage.getItem('kd_notes') || '';
@@ -555,6 +584,167 @@ const App: React.FC = () => {
     showToast(`${product.name} no carrinho!`, 'success');
   }, [showToast]);
 
+  // Repete o último pedido: reconstrói o carrinho a partir da cópia guardada, revalida
+  // com o cardápio atual (preços/indisponíveis) e abre o carrinho.
+  const handleReorder = useCallback(() => {
+    if (!lastOrderItems || lastOrderItems.length === 0) return;
+    const res = revalidateCart(lastOrderItems, productsRef.current);
+    const rebuilt = res.cart.map(it => ({
+      ...it,
+      uniqueId: `${it.id}-${it.size}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    }));
+    if (rebuilt.length === 0) {
+      showToast('Os itens do último pedido já não estão disponíveis.', 'error');
+      return;
+    }
+    setCart(rebuilt);
+    if (res.messages.length > 0) setCartNotices(res.messages);
+    setIsCartOpen(true);
+    showToast('Último pedido no carrinho!', 'success');
+  }, [lastOrderItems, showToast]);
+
+  // ----- #6 Estado do pedido ao vivo (cliente) -----
+  // Lê o estado dos pedidos recentes deste aparelho via RPC pública (devolve só o estado,
+  // e apenas com o id do pedido + telefone a bater). Não expõe dados de outros clientes.
+  const TERMINAL_STATUS = ['ENTREGUE', 'CONCLUIDO', 'CANCELADO'];
+  const refreshOrderStatuses = useCallback(async () => {
+    let list: MyOrder[] = [];
+    try {
+      const raw = localStorage.getItem('kd_my_orders');
+      const parsed = raw ? JSON.parse(raw) : [];
+      list = Array.isArray(parsed) ? parsed : [];
+    } catch { return; }
+    const cutoff = Date.now() - 12 * 60 * 60 * 1000;
+    const toCheck = list.filter(o => o.id && o.phone && !TERMINAL_STATUS.includes(o.status) && (o.timestamp || 0) >= cutoff);
+    if (toCheck.length === 0) return;
+    const results = await Promise.all(toCheck.map(async o => {
+      try {
+        const { data, error } = await supabase.rpc('get_web_order_status', { p_id: o.id, p_phone: o.phone });
+        return error ? null : { id: o.id, status: (data as string) || null };
+      } catch { return null; }
+    }));
+    let changed = false;
+    const next = list.map(o => {
+      const r = results.find(x => x && x.id === o.id);
+      if (r && r.status && r.status !== o.status) { changed = true; return { ...o, status: r.status as OrderStatus }; }
+      return o;
+    });
+    if (changed) {
+      try { localStorage.setItem('kd_my_orders', JSON.stringify(next)); } catch { /* ignore */ }
+      setMyOrders(next);
+    }
+  }, []);
+
+  const hasActiveOrder = useMemo(
+    () => myOrders.some(o => !TERMINAL_STATUS.includes(o.status)),
+    [myOrders]
+  );
+
+  // Pedido ativo mais recente (últimas 12 h) para o aviso na página inicial.
+  const activeOrder = useMemo(() => {
+    const cutoff = Date.now() - 12 * 60 * 60 * 1000;
+    return myOrders
+      .filter(o => ['RECEBIDO', 'PREPARO', 'PRONTO'].includes(o.status) && (o.timestamp || 0) >= cutoff)
+      .sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0))[0] || null;
+  }, [myOrders]);
+
+  // Atualiza ao abrir e, enquanto houver pedido ativo, a cada 30 s e ao voltar ao separador.
+  useEffect(() => { refreshOrderStatuses(); }, [refreshOrderStatuses]);
+  useEffect(() => {
+    if (!hasActiveOrder) return;
+    const id = window.setInterval(refreshOrderStatuses, 30000);
+    const onVis = () => { if (document.visibilityState === 'visible') refreshOrderStatuses(); };
+    document.addEventListener('visibilitychange', onVis);
+    return () => { window.clearInterval(id); document.removeEventListener('visibilitychange', onVis); };
+  }, [hasActiveOrder, refreshOrderStatuses]);
+
+  // ----- #16 Avaliações -----
+  // Resumo (média + nº) por produto, para as estrelas no cardápio.
+  const [ratings, setRatings] = useState<Record<string, { avg: number; count: number }>>({});
+  const loadRatings = useCallback(async () => {
+    try {
+      const { data, error } = await supabase.from('product_rating_summary').select('*');
+      if (error || !data) return;
+      const map: Record<string, { avg: number; count: number }> = {};
+      data.forEach((r: any) => {
+        map[String(r.product_id)] = { avg: Number(r.avg_rating) || 0, count: Number(r.review_count) || 0 };
+      });
+      setRatings(map);
+    } catch { /* avaliações são opcionais */ }
+  }, []);
+  useEffect(() => { loadRatings(); }, [loadRatings]);
+
+  // Envia uma avaliação (validada no servidor) e recarrega o resumo. Devolve mensagem de erro ou null.
+  const submitReview = useCallback(async (productId: string, rating: number, comment: string, name: string): Promise<string | null> => {
+    try {
+      const { error } = await supabase.rpc('add_product_review', {
+        p_product_id: String(productId), p_rating: rating, p_comment: comment || null, p_name: name || null,
+      });
+      if (error) return error.message || 'Erro ao enviar avaliação';
+      await loadRatings();
+      return null;
+    } catch (e: any) {
+      return e?.message || 'Erro de rede';
+    }
+  }, [loadRatings]);
+
+  // Lista as avaliações de um produto (mais recentes primeiro).
+  const fetchReviews = useCallback(async (productId: string) => {
+    try {
+      const { data, error } = await supabase
+        .from('product_reviews')
+        .select('rating,comment,author_name,created_at')
+        .eq('product_id', String(productId))
+        .order('created_at', { ascending: false })
+        .limit(20);
+      if (error || !data) return [];
+      return data as any[];
+    } catch { return []; }
+  }, []);
+
+  // ----- #14 Código de desconto (cupão) -----
+  // O servidor valida e aplica o desconto ao gravar o pedido; aqui é só a pré-visualização.
+  const [appliedCoupon, setAppliedCoupon] = useState<{ code: string; discount: number } | null>(null);
+  const applyCoupon = useCallback(async (code: string, subtotal: number): Promise<{ ok: boolean; discount?: number; reason?: string; min?: number }> => {
+    try {
+      const { data, error } = await supabase.rpc('preview_coupon', { p_code: code, p_subtotal: subtotal });
+      if (error || !data) return { ok: false, reason: 'ERRO' };
+      const r = data as any;
+      if (r.valid) {
+        const discount = Number(r.discount) || 0;
+        setAppliedCoupon({ code: r.code, discount });
+        return { ok: true, discount };
+      }
+      setAppliedCoupon(null);
+      return { ok: false, reason: r.reason || 'INVALIDO', min: r.min };
+    } catch {
+      return { ok: false, reason: 'ERRO' };
+    }
+  }, []);
+  const removeCoupon = useCallback(() => setAppliedCoupon(null), []);
+
+  // ----- #15 Cartão de pontos (fidelidade) -----
+  const [loyalty, setLoyalty] = useState<{ points: number; ordersCount: number } | null>(() => {
+    try {
+      const raw = localStorage.getItem('kd_loyalty');
+      if (raw) { const p = JSON.parse(raw); if (p && typeof p.points === 'number') return { points: p.points, ordersCount: p.ordersCount || 0 }; }
+    } catch { /* opcional */ }
+    return null;
+  });
+  const loadLoyalty = useCallback(async (phone?: string) => {
+    let ph = (phone || '').trim();
+    if (!ph) { try { ph = localStorage.getItem('kd_checkout_phone') || ''; } catch { ph = ''; } }
+    if (!ph) return;
+    try {
+      const { data, error } = await supabase.rpc('get_loyalty', { p_phone: ph });
+      if (error || !data) return;
+      const next = { points: Number((data as any).points) || 0, ordersCount: Number((data as any).orders_count) || 0 };
+      setLoyalty(next);
+      try { localStorage.setItem('kd_loyalty', JSON.stringify(next)); } catch { /* opcional */ }
+    } catch { /* fidelidade é opcional */ }
+  }, []);
+  useEffect(() => { loadLoyalty(); }, [loadLoyalty]);
+
   /**
    * Antes de enviar: relê produtos e definições do servidor, revalida o carrinho
    * (itens indisponíveis saem, preços mudados são atualizados), recalcula o total
@@ -615,8 +805,28 @@ const App: React.FC = () => {
       return { ok: false, total: totals.total, messages: msgs };
     }
 
+    // Revalida o cupão com o subtotal atual: ou atualiza o desconto, ou avisa que deixou de valer.
+    if (appliedCoupon) {
+      try {
+        const { data } = await supabase.rpc('preview_coupon', { p_code: appliedCoupon.code, p_subtotal: totals.subtotal });
+        const r = data as any;
+        if (r && r.valid) {
+          const discount = Math.min(Number(r.discount) || 0, totals.subtotal);
+          setAppliedCoupon({ code: r.code, discount });
+          return { ok: true, total: Math.max(0, totals.total - discount), messages: [] };
+        }
+        setAppliedCoupon(null);
+        const msgs = ['O cupão deixou de ser válido. Foi removido — reveja o total e envie de novo.'];
+        setCartNotices(msgs);
+        return { ok: false, total: totals.total, messages: msgs };
+      } catch {
+        // Sem ligação para validar o cupão: segue sem desconto para não bloquear o pedido.
+        setAppliedCoupon(null);
+      }
+    }
+
     return { ok: true, total: totals.total, messages: [] };
-  }, [cart, boxPrice, minOrder, acceptingOrders, selectedZone, loadProducts]);
+  }, [cart, boxPrice, minOrder, acceptingOrders, selectedZone, loadProducts, appliedCoupon]);
 
   const finalizeOrder = useCallback(async (orderTotal: number, paymentMethod: 'DINHEIRO' | 'CARTAO' | 'USDT' | 'VINTI4' = 'DINHEIRO', guestData?: { name: string, phone: string }) => {
     if (!user && !guestData) return;
@@ -637,6 +847,8 @@ const App: React.FC = () => {
     let serverId = newId;
     let serverTotal = Math.round(orderTotal);
     let serverTs = timestamp;
+    let serverEarned = 0;
+    let serverTotalPoints = loyalty?.points || 0;
 
     try {
       const { data: rpcData, error: orderError } = await supabase.rpc('create_web_order', {
@@ -649,12 +861,18 @@ const App: React.FC = () => {
           zone_name: selectedZone?.name || 'Retirada',
           payment_method: paymentMethod,
           notes: orderNotes,
+          coupon_code: appliedCoupon?.code || null,
         },
       });
       if (orderError) {
         if (/LOJA_FECHADA/i.test(orderError.message || '')) {
           setAcceptingOrders(false);
           showToast('De momento não estamos a receber pedidos. O carrinho foi mantido.', 'error');
+          return;
+        }
+        if (/CUPOM_INVALIDO/i.test(orderError.message || '')) {
+          setAppliedCoupon(null);
+          showToast('O cupão deixou de ser válido. Foi removido — tente enviar de novo.', 'error');
           return;
         }
         console.error('Erro ao salvar pedido no Supabase', orderError);
@@ -664,6 +882,8 @@ const App: React.FC = () => {
       serverId = (rpcData && (rpcData as any).id) || newId;
       serverTotal = rpcData && typeof (rpcData as any).total === 'number' ? (rpcData as any).total : Math.round(orderTotal);
       serverTs = (rpcData && (rpcData as any).timestamp) || timestamp;
+      serverEarned = rpcData && typeof (rpcData as any).earned_points === 'number' ? (rpcData as any).earned_points : 0;
+      serverTotalPoints = rpcData && typeof (rpcData as any).total_points === 'number' ? (rpcData as any).total_points : serverTotalPoints;
     } catch (e) {
       console.error('Erro ao salvar pedido no Supabase', e);
       showToast('Sem ligação ao servidor. O carrinho foi mantido, tente novamente.', 'error');
@@ -682,23 +902,43 @@ const App: React.FC = () => {
         status: 'RECEBIDO' as const,
         paymentMethod,
         zoneName: selectedZone?.name || 'Retirada',
+        phone: finalPhone,
       };
       const raw = localStorage.getItem('kd_my_orders');
       const prev = raw ? JSON.parse(raw) : [];
       const list = Array.isArray(prev) ? prev : [];
-      localStorage.setItem('kd_my_orders', JSON.stringify([myOrder, ...list].slice(0, 50)));
+      const nextList = [myOrder, ...list].slice(0, 50);
+      localStorage.setItem('kd_my_orders', JSON.stringify(nextList));
+      setMyOrders(nextList);
     } catch (e) {
       console.warn('Não foi possível guardar o pedido localmente', e);
     }
 
+    // Guarda o carrinho completo (itens, tamanhos, extras) para "Repetir último pedido".
+    try {
+      localStorage.setItem('kd_last_cart', JSON.stringify(cart));
+      setLastOrderItems(cart);
+    } catch (e) {
+      console.warn('Não foi possível guardar o último pedido localmente', e);
+    }
+
+    // Atualiza o cartão de pontos (#15) com o saldo oficial devolvido pelo servidor.
+    const prevPoints = loyalty?.points || 0;
+    const newLevel = loyaltyLevel(serverTotalPoints);
+    const isLevelUp = serverTotalPoints > prevPoints && loyaltyLevel(prevPoints) !== newLevel;
+    const nextLoyalty = { points: serverTotalPoints, ordersCount: (loyalty?.ordersCount || 0) + 1 };
+    setLoyalty(nextLoyalty);
+    try { localStorage.setItem('kd_loyalty', JSON.stringify(nextLoyalty)); } catch { /* opcional */ }
+
     setCart([]);
     setOrderNotes('');
+    setAppliedCoupon(null);
     localStorage.removeItem('kd_notes');
     setIsCartOpen(false);
     showToast('Pedido enviado com sucesso!', 'success');
     // Ecrã de confirmação (só aparece depois de o servidor aceitar o pedido).
-    setSuccessOrder({ earnedPoints: 0, totalPoints: user?.points || 0, newLevel: user?.level || 'BRONZE', isLevelUp: false });
-  }, [user, firebaseUser, cart, selectedZone, orderNotes, showToast, acceptingOrders]);
+    setSuccessOrder({ earnedPoints: serverEarned, totalPoints: serverTotalPoints, newLevel, isLevelUp });
+  }, [user, firebaseUser, cart, selectedZone, orderNotes, showToast, acceptingOrders, appliedCoupon, loyalty]);
 
   const handleLogout = useCallback(() => {
     setUser(null);
@@ -851,6 +1091,82 @@ const App: React.FC = () => {
 
       <main className="max-w-4xl mx-auto px-4 mt-10">
 
+        {/* #6 Estado do pedido ao vivo — aviso do pedido ativo mais recente */}
+        {activeOrder && (() => {
+          const map: Record<string, { label: string; emoji: string; ring: string; text: string }> = {
+            RECEBIDO: { label: 'Pedido recebido', emoji: '🧾', ring: 'bg-slate-700', text: 'text-slate-200' },
+            PREPARO: { label: 'A preparar', emoji: '🔥', ring: 'bg-amber-500', text: 'text-amber-300' },
+            PRONTO: { label: 'Pronto!', emoji: '✅', ring: 'bg-emerald-500', text: 'text-emerald-300' },
+          };
+          const s = map[activeOrder.status] || map.RECEBIDO;
+          return (
+            <button
+              onClick={() => { refreshOrderStatuses(); setIsProfileOpen(true); }}
+              aria-label={`Estado do pedido: ${s.label}. Toque para acompanhar.`}
+              className="w-full mb-8 group flex items-center gap-4 py-4 px-5 rounded-[28px] glass border border-white/10 hover:border-white/20 text-left active:scale-[0.98] transition-all shadow-xl animate-in fade-in slide-in-from-top-2 duration-500"
+            >
+              <span className={`flex-shrink-0 w-12 h-12 rounded-2xl ${s.ring} flex items-center justify-center text-xl shadow-lg`}>
+                {s.emoji}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-[10px] font-black uppercase tracking-[0.2em] text-slate-400">O teu pedido</span>
+                <span className={`block text-sm font-black uppercase tracking-wide ${s.text}`}>{s.label}</span>
+                <span className="block text-xs text-slate-500 font-medium truncate mt-0.5">{activeOrder.itemsDetail}</span>
+              </span>
+              <span className="flex-shrink-0 flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-slate-500">
+                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" /> Ao vivo
+              </span>
+            </button>
+          );
+        })()}
+
+        {/* Repetir último pedido — só aparece se houver pedido guardado e o carrinho estiver vazio */}
+        {lastOrderItems.length > 0 && cart.length === 0 && (
+          <button
+            onClick={handleReorder}
+            aria-label="Repetir o último pedido"
+            className="w-full mb-8 group flex items-center gap-4 py-4 px-5 rounded-[28px] glass border border-white/10 hover:border-orange-500/40 text-left active:scale-[0.98] transition-all shadow-xl animate-in fade-in slide-in-from-top-2 duration-500"
+          >
+            <span className="flex-shrink-0 w-12 h-12 rounded-2xl bg-brand-h flex items-center justify-center text-white shadow-lg shadow-orange-900/40">
+              <RotateCcw className="w-5 h-5 group-hover:-rotate-45 transition-transform duration-500" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-xs font-black uppercase tracking-[0.2em] text-white">Repetir último pedido</span>
+              <span className="block text-xs text-slate-400 font-medium truncate mt-0.5">
+                {lastOrderItems.map(i => `${i.quantity}x ${i.name}`).join(', ')}
+              </span>
+            </span>
+          </button>
+        )}
+
+        {/* Cartão de pontos (#15) — visível a quem já acumulou pontos (login ou convidado) */}
+        {loyalty && loyalty.points > 0 && (() => {
+          const lvl = loyaltyLevel(loyalty.points);
+          const next = nextLevelAt(loyalty.points);
+          const pct = next ? Math.min(100, Math.round((loyalty.points / next) * 100)) : 100;
+          return (
+            <div className="w-full mb-8 p-5 rounded-[28px] glass border border-yellow-500/20 shadow-xl animate-in fade-in slide-in-from-top-2 duration-500">
+              <div className="flex items-center gap-4">
+                <span className="flex-shrink-0 w-12 h-12 rounded-2xl bg-gradient-to-br from-yellow-500 to-orange-600 flex items-center justify-center text-white shadow-lg shadow-orange-900/40">
+                  <Award className="w-6 h-6" />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <span className="block text-[10px] font-black uppercase tracking-[0.2em] text-slate-400">Cartão de pontos · {lvl}</span>
+                  <span className="block text-2xl font-black text-white leading-tight">{loyalty.points} <span className="text-sm text-yellow-500">pts</span></span>
+                </div>
+              </div>
+              {next && (
+                <div className="mt-3">
+                  <div className="h-2 rounded-full bg-slate-800 overflow-hidden">
+                    <div className="h-full bg-gradient-to-r from-yellow-500 to-orange-500 transition-all" style={{ width: `${pct}%` }} />
+                  </div>
+                  <p className="text-[11px] font-bold text-slate-400 mt-1.5">Faltam {next - loyalty.points} pts para o próximo nível.</p>
+                </div>
+              )}
+            </div>
+          );
+        })()}
+
         {/* Navegação de Categorias Premium */}
         <div className="flex bg-slate-900/40 backdrop-blur-2xl p-2 rounded-[32px] border border-white/5 mb-12 overflow-x-auto scrollbar-hide snap-x shadow-2xl">
           {([...categories, 'ZONES']).map(tab => (
@@ -952,6 +1268,9 @@ const App: React.FC = () => {
             selectedSize={selectedSize}
             halfMode={activeTab === 'PIZZAS' && halfMode}
             halfSelection={halfSelection}
+            ratings={ratings}
+            onSubmitReview={submitReview}
+            fetchReviews={fetchReviews}
             onSelect={(p, size) => {
               if (halfMode) {
                 if (!halfSelection.left) setHalfSelection(prev => ({ ...prev, left: p }));
@@ -977,7 +1296,7 @@ const App: React.FC = () => {
               <span className="bg-white text-red-600 rounded-full text-[11px] font-black min-w-[20px] h-5 px-1.5 flex items-center justify-center">{cart.length}</span>
             )}
           </button>
-          <button onClick={() => setIsProfileOpen(true)} aria-label="Abrir perfil" className="p-3 rounded-full text-slate-400 hover:text-white hover:bg-white/5 transition-all active:scale-95">
+          <button onClick={() => { refreshOrderStatuses(); setIsProfileOpen(true); }} aria-label="Abrir perfil" className="p-3 rounded-full text-slate-400 hover:text-white hover:bg-white/5 transition-all active:scale-95">
             <Award className="w-5 h-5" />
           </button>
         </div>
@@ -1008,6 +1327,9 @@ const App: React.FC = () => {
           notices={cartNotices}
           onDismissNotices={() => setCartNotices([])}
           onBeforeSend={prepareCheckout}
+          appliedCoupon={appliedCoupon}
+          onApplyCoupon={applyCoupon}
+          onRemoveCoupon={removeCoupon}
         />
       )}
 
